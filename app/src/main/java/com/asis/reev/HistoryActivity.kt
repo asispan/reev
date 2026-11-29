@@ -133,10 +133,13 @@ class HistoryActivity : Activity() {
                 val mode = modes.all().firstOrNull { it.name.equals(e.mode, true) } ?: modes.resolve(e.app)
                 val tr = if (prefs.aiKey.isNotEmpty() && prefs.aiModel.isNotEmpty() && mode.prompt.isNotBlank()) Llm(prefs) else Local()
                 val out = Thread {
-                    val text = tr.transform(e.raw, mode.prompt, com.asis.reev.polish.CursorContext.EMPTY, false) { false }
+                    val text = tr.transform(e.raw, mode.prompt, com.asis.reev.polish.CursorContext.EMPTY, prefs.removeFillers) { false }
+                    val err = tr.lastError
                     runOnUiThread {
                         Delivery.perform(this, null, text, DeliveryAction.COPY, null, false)
-                        AlertDialog.Builder(this).setMessage("Retried and copied to the clipboard.").setPositiveButton("OK", null).show()
+                        val msg = if (err != null) "AI rewrite failed ($err) — copied local cleanup to clipboard."
+                            else "Retried and copied to the clipboard."
+                        AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show()
                     }
                 }
                 out.start()

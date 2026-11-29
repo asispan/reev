@@ -19,6 +19,9 @@ interface Transformer {
     /** Never throws. [isCancelled] is checked before and after the network call. */
     fun transform(raw: String, modePrompt: String, ctx: CursorContext, removeFillers: Boolean, isCancelled: () -> Boolean): String
 
+    /** Non-null when the last [transform] call fell back to local cleanup due to an AI error or refusal. */
+    val lastError: String? get() = null
+
     /** Free the in-flight request, if any. Called from the main thread on cancel. */
     fun abort() {}
 
@@ -35,6 +38,9 @@ class Llm(private val prefs: Prefs) : Transformer {
 
     override val name: String get() = "AI · " + prefs.aiModel
 
+    @Volatile override var lastError: String? = null
+        private set
+
     @Volatile private var inFlight: HttpURLConnection? = null
 
     override fun abort() {
@@ -43,14 +49,24 @@ class Llm(private val prefs: Prefs) : Transformer {
     }
 
     override fun transform(raw: String, modePrompt: String, ctx: CursorContext, removeFillers: Boolean, isCancelled: () -> Boolean): String {
+        lastError = null
         val local = Local().transform(raw, modePrompt, ctx, removeFillers, isCancelled)
         if (prefs.aiKey.isEmpty() || prefs.aiModel.isEmpty() || modePrompt.isBlank()) return local
         if (isCancelled()) return local
 
         val body = requestBody(modePrompt, local, ctx)
-        val out = runCatching { post(body) }.getOrNull()
-        if (out.isNullOrBlank() || isCancelled()) return local
-        return tidy(out).ifBlank { local }
+        val result = runCatching { post(body) }
+        if (isCancelled()) return local
+        val out = result.getOrElse { err ->
+            lastError = err.message?.take(80) ?: err.javaClass.simpleName
+            return local
+        }
+        val cleaned = tidy(out)
+        if (cleaned.isBlank()) {
+            lastError = "empty AI response"
+            return local
+        }
+        return cleaned
     }
 
     private fun requestBody(prompt: String, text: String, ctx: CursorContext): String {
@@ -83,10 +99,11 @@ class Llm(private val prefs: Prefs) : Transformer {
         inFlight = c
         try {
             c.outputStream.use { it.write(body.toByteArray()) }
-            if (c.responseCode !in 200..299) return ""
+            if (c.responseCode !in 200..299) {
+                throw IllegalStateException("HTTP ${c.responseCode}")
+            }
             val raw = c.inputStream.bufferedReader().use { it.readText() }
-            val choices = JSONObject(raw).optJSONArray("choices") ?: return ""
-            return choices.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+            return parseCompletion(raw)
         } finally {
             inFlight = null
             runCatching { c.disconnect() }
@@ -103,7 +120,47 @@ class Llm(private val prefs: Prefs) : Transformer {
         return t
     }
 
-    private companion object {
+    companion object {
+        /**
+         * Parse an OpenAI- or Anthropic-style completion payload and throw loudly on refusals,
+         * content-filter blocks, length truncation, or JSON null content (which Android's
+         * [JSONObject.optString] would otherwise turn into the literal string `"null"`).
+         */
+        internal fun parseCompletion(raw: String): String {
+            val root = JSONObject(raw)
+            val stopReason = if (root.isNull("stop_reason")) "" else root.optString("stop_reason", "")
+            if (stopReason == "refusal") {
+                throw IllegalStateException("model refused (stop_reason=refusal)")
+            }
+            val choices = root.optJSONArray("choices")
+                ?: throw IllegalStateException("missing choices in response")
+            val choice = choices.optJSONObject(0)
+                ?: throw IllegalStateException("empty choices in response")
+            val finishReason = if (choice.isNull("finish_reason")) "" else choice.optString("finish_reason", "")
+            if (finishReason == "content_filter" || finishReason == "refusal") {
+                throw IllegalStateException("model refused ($finishReason)")
+            }
+            if (finishReason == "length") {
+                throw IllegalStateException("response truncated (finish_reason=length)")
+            }
+            val message = choice.optJSONObject("message")
+                ?: throw IllegalStateException("missing message in response")
+            if (!message.isNull("refusal")) {
+                val refusal = message.optString("refusal", "").trim()
+                if (refusal.isNotEmpty()) {
+                    throw IllegalStateException("model refused: ${refusal.take(60)}")
+                }
+            }
+            if (message.isNull("content")) {
+                throw IllegalStateException("null content in response")
+            }
+            val content = message.optString("content", "")
+            if (content.isBlank()) {
+                throw IllegalStateException("empty content in response")
+            }
+            return content
+        }
+
         /** Shared by every mode, so prompts only describe the transformation itself. */
         const val SYSTEM_PROMPT = """## Text transformation assistant
 You are a text transformation assistant. Your task is to transform the user's text according to specific instructions.

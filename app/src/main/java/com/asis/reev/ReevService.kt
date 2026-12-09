@@ -736,7 +736,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         watchdog?.let { main.removeCallbacks(it); watchdog = null }
         session = null
         topBar.transcriptPending = false
-        if (raw.isBlank()) { failSession(id, if (peakLevel < 0.08f) "Mic seems silent — is another app using it?" else "Didn't catch that"); return }
+        if (raw.isBlank()) { failSession(id, if (peakLevel < 0.08f) "Mic seems silent - is another app using it?" else "Didn't catch that"); return }
 
         val mode = sessionMode
         val ctx = sessionCtx
@@ -793,7 +793,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
                 voice.insertedIn = "clipboard"
                 voice.state = VoicePanel.State.INSERTED
                 // Status line and screen reader only: a keyboard draws nothing outside its own window.
-                topBar.status = if (!sameEditor) "Copied to clipboard — the field changed" else "Copied to clipboard"
+                topBar.status = if (!sameEditor) "Copied to clipboard - the field changed" else "Copied to clipboard"
                 say(topBar.status)
             }
             Delivery.Result.HISTORY_ONLY -> {
@@ -861,7 +861,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     }
 
     /** Status line while no engine is ready: the same before and after a press on the talk button. */
-    private fun offStatus() = "Dictation is off — tap “${setupAction()}” below"
+    private fun offStatus() = "Dictation is off - tap “${setupAction()}” below"
 
     /** What the setup pill does, in the words the status line repeats. */
     private fun setupAction() = if (prefs.engine == Engine.LOCAL) "Set up dictation" else "Add an API key"

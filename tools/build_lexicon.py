@@ -2,9 +2,9 @@
 """Build Reev's language assets: word frequencies (English + Hinglish), word-pair counts, contractions.
 
 Inputs (downloaded by `--fetch` into ./.lexicon-cache, not committed):
-  * Tatoeba English sentences (CC-BY 2.0 FR) — everyday English with contractions intact
-  * hermitdave/FrequencyWords en_50k (OpenSubtitles 2018, CC-BY-SA-4.0) — broad English coverage
-  * Abhishekcr448/Hinglish-Everyday-Conversations-1M (MIT) — romanised Hindi/English chat
+  * Tatoeba English sentences (CC-BY 2.0 FR) - everyday English with contractions intact
+  * hermitdave/FrequencyWords en_50k (OpenSubtitles 2018, CC-BY-SA-4.0) - broad English coverage
+  * Abhishekcr448/Hinglish-Everyday-Conversations-1M (MIT) - romanised Hindi/English chat
 
 Outputs (app/src/main/assets/lexicon/):
   words.tsv         word \\t frequency-per-billion \\t tags (e = English, h = Hinglish)

@@ -14,7 +14,7 @@ import com.asis.reev.mode.DeliveryAction
  *
  * The mode states intent; the editor decides mechanism. "Send" degrades to a plain insert when the
  * field has no send action, and every path that cannot insert falls back to the clipboard so the text
- * is never lost — except in sensitive fields, where nothing is delivered at all. Clipboard clips
+ * is never lost - except in sensitive fields, where nothing is delivered at all. Clipboard clips
  * are marked sensitive so the transcript stays out of the system clipboard preview.
  */
 object Delivery {

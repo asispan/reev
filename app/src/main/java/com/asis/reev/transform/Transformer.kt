@@ -12,7 +12,7 @@ import java.net.URL
  * Turns a raw transcript into delivered text.
  *
  * [Local] is deterministic and always available. [Llm] layers an OpenAI-compatible chat call on top
- * and falls back to [Local] on *any* failure — no key, timeout, bad status, unparsable body — so a
+ * and falls back to [Local] on *any* failure - no key, timeout, bad status, unparsable body - so a
  * missing or broken endpoint degrades the polish instead of blocking dictation.
  */
 interface Transformer {

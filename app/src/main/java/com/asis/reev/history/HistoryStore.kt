@@ -12,7 +12,7 @@ import java.util.Locale
  * Dictation history: one JSON object per line, newest last.
  *
  * The raw transcript is written *before* any rewrite runs, so a process death or a failed transform
- * costs the polish, never the words. Reads re-parse the file every time — the keyboard and the
+ * costs the polish, never the words. Reads re-parse the file every time - the keyboard and the
  * history screen are independent lifecycles and must not share memory.
  */
 class HistoryStore(private val ctx: Context) {

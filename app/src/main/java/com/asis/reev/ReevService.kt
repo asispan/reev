@@ -749,12 +749,14 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         transformExec.execute {
             val polished = runCatching { tr.transform(raw, mode.prompt, ctx, prefs.removeFillers) { id != sessionId } }
                 .getOrDefault(raw)
-            main.post { completeDelivery(id, entry, polished, mode, ctx, appLabel) }
+            val sawFieldText = (tr as? Llm)?.usedFieldContext == true
+            main.post { completeDelivery(id, entry, polished, mode, ctx, appLabel, sawFieldText) }
         }
     }
 
     private fun completeDelivery(
         id: Int, entry: HistoryStore.Entry?, polished: String, mode: Mode, ctx: CursorContext, appLabel: String,
+        sawFieldText: Boolean = false,
     ) {
         // A stale session still lands in history, it just must not touch the new editor.
         val text0 = if (polished.isBlank()) entry?.raw.orEmpty() else polished
@@ -772,7 +774,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         val action = when {
             !sameEditor -> DeliveryAction.COPY
             mode.action == DeliveryAction.HISTORY_ONLY && !history.enabled -> DeliveryAction.COPY
-            else -> mode.action
+            // The AI rewrite saw untrusted field text: insert for review, never auto-send.
+            else -> Delivery.guardAutoSend(mode.action, sawFieldText)
         }
         val result = Delivery.perform(this, currentInputConnection, finalText, action, currentInputEditorInfo, sensitive)
 

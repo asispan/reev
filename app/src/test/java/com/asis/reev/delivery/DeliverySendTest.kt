@@ -1,6 +1,8 @@
 package com.asis.reev.delivery
 
 import android.view.inputmethod.EditorInfo
+import com.asis.reev.mode.DeliveryAction
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,5 +31,19 @@ class DeliverySendTest {
 
     @Test fun nullEditorCannotSend() {
         assertFalse(Delivery.canSend(null))
+    }
+
+    @Test fun sendDowngradedToInsertWhenModelSawFieldText() {
+        assertEquals(DeliveryAction.INSERT, Delivery.guardAutoSend(DeliveryAction.INSERT_SEND, modelSawFieldText = true))
+    }
+
+    @Test fun sendKeptWhenModelSawNoFieldText() {
+        assertEquals(DeliveryAction.INSERT_SEND, Delivery.guardAutoSend(DeliveryAction.INSERT_SEND, modelSawFieldText = false))
+    }
+
+    @Test fun otherActionsUntouchedByGuard() {
+        for (a in DeliveryAction.values()) if (a != DeliveryAction.INSERT_SEND) {
+            assertEquals(a, Delivery.guardAutoSend(a, modelSawFieldText = true))
+        }
     }
 }

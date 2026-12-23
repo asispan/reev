@@ -99,6 +99,7 @@ class LocalParakeet(private val ctx: Context, private val model: LocalModel) : S
         val buf = PcmBuffer()
         val busy = AtomicBoolean(false)
         @Volatile var done = false
+        @Volatile var cancelled = false
         var lastPartialAt = 0
         val minStep = 16000 * 7 / 10 // 0.7 s of new audio between partial decodes
 
@@ -121,18 +122,19 @@ class LocalParakeet(private val ctx: Context, private val model: LocalModel) : S
             done = true
             val snap = buf.snapshot()
             worker.execute {
+                if (cancelled) return@execute
                 try {
                     val t0 = System.currentTimeMillis()
                     val t = decode(snap)
                     lastDecode = "final ${snap.size / 16} ms audio -> ${System.currentTimeMillis() - t0} ms"
                     Log.i(TAG, lastDecode)
-                    cb.onFinal(t)
+                    if (!cancelled) cb.onFinal(t)
                 } catch (e: Throwable) {
-                    Log.e(TAG, "final", e); cb.onError("Local model error: ${e.message}")
+                    Log.e(TAG, "final", e); if (!cancelled) cb.onError("Local model error: ${e.message}")
                 }
             }
         }
 
-        override fun cancel() { done = true }
+        override fun cancel() { cancelled = true; done = true }
     }
 }

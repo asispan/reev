@@ -18,7 +18,7 @@ m=re.search(r"text=\"Install\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"",x)
 print(f"{(int(m[1])+int(m[3]))//2} {(int(m[2])+int(m[4]))//2}" if m else "")')
   if [ -n "$xy" ]; then adb shell input tap $xy; echo "tapped Install"; fi
 done
-wait $pid || true
+wait $pid
 cat /tmp/fk_install.log | tail -1
 adb shell ime enable com.asis.reev/.ReevService >/dev/null
 adb shell ime set com.asis.reev/.ReevService

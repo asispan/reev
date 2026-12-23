@@ -16,7 +16,9 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.asis.reev.audio.MicRecorder
+import com.asis.reev.stt.DictationLimits
 import com.asis.reev.stt.Engines
+import com.asis.reev.stt.FinalOnce
 import com.asis.reev.stt.SttCallback
 import com.asis.reev.stt.SttSession
 import com.asis.reev.ui.EmojiView
@@ -605,8 +607,11 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     private var sessionCtx: CursorContext = CursorContext.EMPTY
     private var sessionPkg: String = ""
     private var sessionFieldId: Int = 0
+    private var sessionSensitive: Boolean = false
     private var sessionStartedAt = 0L
     private var watchdog: Runnable? = null
+    private var recordLimit: Runnable? = null
+    private var outcome: FinalOnce? = null
     private var resetRunnable: Runnable? = null
     private val transformExec: ExecutorService = Executors.newSingleThreadExecutor()
     @Volatile private var transformer: Transformer? = null
@@ -637,11 +642,12 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         val info = currentInputEditorInfo
         sessionPkg = info?.packageName ?: ""
         sessionFieldId = info?.fieldId ?: 0
+        sessionSensitive = sensitive
         sessionMode = modeStore.resolve(sessionPkg, prefs.modeOverride)
         sessionCtx = cursorContext()
         sessionStartedAt = SystemClock.elapsedRealtime()
         topBar.transcript = ""; topBar.status = "Listening…"; topBar.transcriptPending = true
-        val s = engine.start(object : SttCallback {
+        val once = FinalOnce(object : SttCallback {
             override fun onPartial(text: String) = main.post { if (id == sessionId) topBar.transcript = text }.let {}
             override fun onFinal(text: String) = main.post { deliverFinal(id, text) }.let {}
             override fun onError(msg: String) = main.post {
@@ -651,6 +657,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
                 }
             }.let {}
         })
+        val s = engine.start(once)
+        outcome = once
         session = s
         peakLevel = 0f
         val rec = MicRecorder(onChunk = { s.feed(it) }, onLevel = { lv -> if (lv > peakLevel) peakLevel = lv; main.post { voice.pushLevel(lv) } },
@@ -662,7 +670,14 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         }
         recorder = rec
         voice.state = VoicePanel.State.RECORDING
-        armWatchdog(id)
+        // A lost stop tap must not leave the mic on: stop at the limit and keep what was said.
+        recordLimit = Runnable {
+            if (id == sessionId && recorder != null) {
+                onTalkStop()
+                voice.hint = "5-minute limit reached. Transcribing…"
+                say("5-minute limit reached. Transcribing…")
+            }
+        }.also { main.postDelayed(it, DictationLimits.MAX_RECORDING_MS) }
     }
 
     override fun onTalkStop() {
@@ -673,12 +688,19 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         voice.state = VoicePanel.State.TRANSCRIBING
         topBar.status = "Transcribing…"
         s.finish()
+        val wait = DictationLimits.finalWaitMs(prefs.engine == Engine.LOCAL, SystemClock.elapsedRealtime() - sessionStartedAt)
+        armWatchdog(id, wait + 5_000)
         finalTimeout = Runnable {
-            if (id == sessionId && session != null) {
-                s.cancel(); session = null
-                failSession(id, "Timed out waiting for transcript")
-            }
-        }.also { main.postDelayed(it, 20_000) }
+            if (id == sessionId && session != null) giveUpWaiting(id, "Timed out waiting for transcript")
+        }.also { main.postDelayed(it, wait) }
+    }
+
+    /** Stops waiting for the engine and uses the live text. Does nothing if the final text is already on its way. */
+    private fun giveUpWaiting(id: Int, msg: String) {
+        if (outcome?.close() == false) return
+        session?.cancel(); session = null; stopMic()
+        val partial = topBar.transcript.trim()
+        if (partial.isNotEmpty()) deliverFinal(id, partial) else failSession(id, msg)
     }
 
     override fun onTalkCancel() {
@@ -687,7 +709,10 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         say("Cancelled")
     }
 
-    private fun stopMic() { recorder?.stop(); recorder = null }
+    private fun stopMic() {
+        recordLimit?.let { main.removeCallbacks(it); recordLimit = null }
+        recorder?.stop(); recorder = null
+    }
 
     /** Friendly name for the INSERTED label; see AppNames. */
     private fun appName(pkg: String): String = com.asis.reev.history.AppNames.of(pkg)
@@ -708,14 +733,11 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     }
 
     /** Nothing may sit in TRANSCRIBING forever, whatever the engine or the network does. */
-    private fun armWatchdog(id: Int) {
+    private fun armWatchdog(id: Int, delayMs: Long) {
         watchdog?.let { main.removeCallbacks(it) }
         watchdog = Runnable {
-            if (id == sessionId && voice.state != VoicePanel.State.IDLE) {
-                session?.cancel(); session = null; stopMic()
-                failSession(id, "Timed out")
-            }
-        }.also { main.postDelayed(it, 12_000) }
+            if (id == sessionId && voice.state == VoicePanel.State.TRANSCRIBING) giveUpWaiting(id, "Timed out")
+        }.also { main.postDelayed(it, delayMs) }
     }
 
     private fun failSession(id: Int, msg: String) {
@@ -749,13 +771,15 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         transformExec.execute {
             val polished = runCatching { tr.transform(raw, mode.prompt, ctx, prefs.removeFillers) { id != sessionId } }
                 .getOrDefault(raw)
+            val aiFallback = tr.lastError
             val sawFieldText = (tr as? Llm)?.usedFieldContext == true
-            main.post { completeDelivery(id, entry, polished, mode, ctx, appLabel, sawFieldText) }
+            main.post { completeDelivery(id, entry, polished, mode, ctx, appLabel, aiFallback, sawFieldText) }
         }
     }
 
     private fun completeDelivery(
         id: Int, entry: HistoryStore.Entry?, polished: String, mode: Mode, ctx: CursorContext, appLabel: String,
+        aiFallback: String? = null,
         sawFieldText: Boolean = false,
     ) {
         // A stale session still lands in history, it just must not touch the new editor.
@@ -777,16 +801,18 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
             // The AI rewrite saw untrusted field text: insert for review, never auto-send.
             else -> Delivery.guardAutoSend(mode.action, sawFieldText)
         }
-        val result = Delivery.perform(this, currentInputConnection, finalText, action, currentInputEditorInfo, sensitive)
+        val targetSensitive = if (sameEditor) sensitive else sessionSensitive
+        val result = Delivery.perform(this, currentInputConnection, finalText, action, currentInputEditorInfo, targetSensitive)
 
+        val fallbackSuffix = if (aiFallback != null) " (AI fallback: $aiFallback)" else ""
         when (result) {
             Delivery.Result.SENT, Delivery.Result.INSERTED -> {
                 entry?.let { history.update(it, finalText, HistoryStore.Entry.Status.DONE) }
                 voice.insertedIn = appLabel
-                voice.hint = null
+                voice.hint = aiFallback?.let { "AI rewrite failed: $it" }
                 prefs.practiced = true
                 voice.state = VoicePanel.State.INSERTED
-                topBar.status = "Inserted in $appLabel"
+                topBar.status = "Inserted in $appLabel$fallbackSuffix"
                 val ends = finalText.trimEnd().lastOrNull()?.let { it == '.' || it == '!' || it == '?' } == true
                 if (ends && prefs.autoCap && this::keyboard.isInitialized && keyboard.shift != ShiftState.LOCKED) keyboard.shift = ShiftState.ON
                 else updateShift()
@@ -794,15 +820,18 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
             Delivery.Result.COPIED -> {
                 entry?.let { history.update(it, finalText, HistoryStore.Entry.Status.COPIED) }
                 voice.insertedIn = "clipboard"
+                voice.hint = aiFallback?.let { "AI rewrite failed: $it" }
                 voice.state = VoicePanel.State.INSERTED
                 // Status line and screen reader only: a keyboard draws nothing outside its own window.
-                topBar.status = if (!sameEditor) "Copied to clipboard - the field changed" else "Copied to clipboard"
+                topBar.status = (if (!sameEditor) "Copied to clipboard - the field changed" else "Copied to clipboard") + fallbackSuffix
                 say(topBar.status)
             }
             Delivery.Result.HISTORY_ONLY -> {
                 entry?.let { history.update(it, finalText, HistoryStore.Entry.Status.DONE) }
+                voice.hint = aiFallback?.let { "AI rewrite failed: $it" }
                 voice.state = VoicePanel.State.IDLE
-                topBar.status = "Saved to history"
+                topBar.status = "Saved to history$fallbackSuffix"
+                if (aiFallback != null) say(topBar.status)
             }
             Delivery.Result.FAILED -> {
                 entry?.let { history.update(it, finalText, HistoryStore.Entry.Status.FAILED) }

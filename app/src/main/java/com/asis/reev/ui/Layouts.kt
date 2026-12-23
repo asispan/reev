@@ -65,7 +65,7 @@ object Layouts {
     fun symbols(switchKey: Boolean): List<List<Key>> = listOf(
         "1234567890".map { c(it.toString()) },
         listOf(
-            c("@"), c("#"), c("\$", "₹", "€", "£", "¥", "¢"), c("_"), c("&"), c("-", "–", "—", "·"),
+            c("@"), c("#"), c("\$", "₹", "€", "£", "¥", "¢"), c("_"), c("&"), c("-", "–", " - ", "·"),
             c("+", "±"), c("("), c(")"), c("/", "\\"),
         ),
         listOf(Key(KeyType.MORE_SYMBOLS, "=\\<", 1.5f)) +

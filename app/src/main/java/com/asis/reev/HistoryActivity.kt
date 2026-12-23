@@ -22,7 +22,7 @@ import com.asis.reev.ui.dpi
 /**
  * Dictation history: what was said, what was delivered, and where.
  *
- * Retry re-runs the transform and copies the result — this screen has no InputConnection, so it can
+ * Retry re-runs the transform and copies the result - this screen has no InputConnection, so it can
  * never insert into the field behind it. Says so on the row.
  */
 class HistoryActivity : Activity() {

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Spokenly teardown — what Reev should take</title>
+<title>Spokenly teardown - what Reev should take</title>
 <style>
   @page { size: A4; margin: 17mm 15mm 19mm 15mm; background: #FAF8F4; }
   @page { @bottom-right { content: counter(page); font-family: "Excon"; font-size: 8pt; color: #8B8F9C; } }
@@ -73,7 +73,7 @@
 <div class="cover">
   <div class="top"><span>Reev research note</span><span>14 November 2026</span></div>
   <h1>What Spokenly gets right,<br>and what Reev should take</h1>
-  <p class="deck">A static and runtime teardown of app.spokenly.android 1.0.2 — the dictation loop, the insertion ladder, the mode system and the copy — mapped onto Reev's own codebase.</p>
+  <p class="deck">A static and runtime teardown of app.spokenly.android 1.0.2 - the dictation loop, the insertion ladder, the mode system and the copy - mapped onto Reev's own codebase.</p>
   <div class="glow" title="Reev signature gradient"></div>
   <div class="kpis">
     <div><div class="v">5</div><div class="l">Kotlin classes in the whole app; all logic is in a 12 MB Rust core</div></div>
@@ -88,14 +88,14 @@
 <section class="page tight">
   <div class="kicker">Verdict</div>
   <h2>Six disciplines made this app good, and Reev can take all six</h2>
-  <p>The app is a thin shell around a serious engine. Almost none of its competence is in its UI code; it is in a Rust core that owns models, prompts, cursor context, delivery policy and history. That is why the surface can stay calm — the hard parts were moved somewhere they could be tested. Reev is already a keyboard, so it starts ahead on insertion. What it lacks is the discipline around it.</p>
+  <p>The app is a thin shell around a serious engine. Almost none of its competence is in its UI code; it is in a Rust core that owns models, prompts, cursor context, delivery policy and history. That is why the surface can stay calm - the hard parts were moved somewhere they could be tested. Reev is already a keyboard, so it starts ahead on insertion. What it lacks is the discipline around it.</p>
 
   <h3>Take these six</h3>
   <ol>
     <li><strong>A mode object, not a settings page.</strong> Per-app prompt, tone, delivery action, activation, trigger words, model and temperature in one record, with three modes shipped.</li>
     <li><strong>Cursor context as an input.</strong> Two thousand characters either side of the caret, read every time, driving spacing, capitalisation and sentence continuity.</li>
     <li><strong>An insertion ladder that degrades, never fails.</strong> Connection, then focus-and-paste, then clipboard plus a toast that says where the text went.</li>
-    <li><strong>Bubble states as a state machine.</strong> Idle, recording, transcribing, processing, inserted, collapsed — each with its own shape, motion and label.</li>
+    <li><strong>Bubble states as a state machine.</strong> Idle, recording, transcribing, processing, inserted, collapsed - each with its own shape, motion and label.</li>
     <li><strong>Trust-first permission copy.</strong> What appears, what it does, what it never reads. Then a practice run that ends in a real sentence.</li>
     <li><strong>Errors that name the next action.</strong> "No sound was detected. Check your microphone and try again."</li>
   </ol>
@@ -108,7 +108,7 @@
   </ol>
 
   <div class="callout">
-    <p><strong>Bottom line.</strong> Copy the mode system, the cursor-context polish and the state machine — they are the actual product. Keep the IME as the primary insertion path and treat accessibility as the hardware-keyboard fallback.</p>
+    <p><strong>Bottom line.</strong> Copy the mode system, the cursor-context polish and the state machine - they are the actual product. Keep the IME as the primary insertion path and treat accessibility as the hardware-keyboard fallback.</p>
   </div>
 </section>
 <section class="page">
@@ -134,7 +134,7 @@
   </div>
 
   <h3>Architecture in one line</h3>
-  <p>Kotlin does four things — draw Compose, own the accessibility service, own the microphone service, and pass the result of every core call back into the system. The rest is Rust: model download and verification, inference over ONNX Runtime and whisper.cpp, provider HTTP, prompt assembly, cleanup, history, billing state, sync. <span class="mono">RustContextKt.initializeRustContext</span> loads the JNI library; <span class="mono">SpokenlyCore</span> is constructed with a <span class="mono">CoreHost</span> callback object that the core calls back into for <span class="mono">deliver()</span>, <span class="mono">cursorContext()</span>, <span class="mono">stateChanged()</span>, <span class="mono">alert()</span>, <span class="mono">subscriptionRequired()</span> and model-download progress.</p>
+  <p>Kotlin does four things - draw Compose, own the accessibility service, own the microphone service, and pass the result of every core call back into the system. The rest is Rust: model download and verification, inference over ONNX Runtime and whisper.cpp, provider HTTP, prompt assembly, cleanup, history, billing state, sync. <span class="mono">RustContextKt.initializeRustContext</span> loads the JNI library; <span class="mono">SpokenlyCore</span> is constructed with a <span class="mono">CoreHost</span> callback object that the core calls back into for <span class="mono">deliver()</span>, <span class="mono">cursorContext()</span>, <span class="mono">stateChanged()</span>, <span class="mono">alert()</span>, <span class="mono">subscriptionRequired()</span> and model-download progress.</p>
   <p>The split matters for Reev more than any individual feature. Spokenly can ship a Mac app, a Windows app and this Android client off one core because the platform layer is only ever asked for text in, text out, plus focus. Reev's equivalent would be a <span class="mono">dictation-core</span> module that knows nothing about <span class="mono">InputConnection</span>.</p>
 
   <h3>Speech engines, both sides of the wire</h3>
@@ -142,20 +142,20 @@
     <tbody class="grp">
       <tr><th style="width:24%">Layer</th><th>What is actually there</th></tr>
       <tr><td>On-device</td><td>Parakeet TDT 0.6B v2/v3 and <em>Parakeet Ultra</em> as int8 ONNX from <span class="mono">cdn.spokenly.app/releases/models/*.tar.gz</span>, sha256 pinned per file; Whisper tiny/base/small/large-v3-turbo and a q5_0 turbo via <span class="mono">ggml-*.bin</span>; <em>phonon-2-int8</em>; <span class="mono">whichlang</span> for language ID; <span class="mono">transcribe-rs 0.3.11</span> as the runtime</td></tr>
-      <tr><td>Local cleanup</td><td><span class="mono">cleanup-1-q8_0.gguf</span> — a small GGUF that rewrites the transcript with punctuation, filler removal and a tone directive, guarded by "The text is too long for the cleanup model"</td></tr>
+      <tr><td>Local cleanup</td><td><span class="mono">cleanup-1-q8_0.gguf</span> - a small GGUF that rewrites the transcript with punctuation, filler removal and a tone directive, guarded by "The text is too long for the cleanup model"</td></tr>
       <tr><td>Hosted</td><td>Two proxied models behind their own backend (<span class="mono">api2.spokenly.app</span>, <span class="mono">dictation.assemblyai.com</span>), sold as the Pro tier</td></tr>
       <tr><td>Bring-your-own-key</td><td>AssemblyAI, Deepgram, ElevenLabs Scribe, Cartesia, Soniox, Gemini, OpenAI, xAI, Groq, Mistral, Cohere, Fireworks, Sarvam, Alibaba, Microsoft MAI, Straico, OpenRouter, any OpenAI-compatible base URL, plus LLM providers for the rewrite step</td></tr>
       <tr><td>Streaming</td><td>WebSocket sessions with <span class="mono">commit_strategy=vad</span> and <span class="mono">no_verbatim=</span>, Opus-encoded frames, WAV fallback when Opus fails; live transcription is opt-in with a warning dialog because it costs accuracy</td></tr>
     </tbody>
   </table>
-  <p>Reev's <span class="mono">stt/</span> package already has the same shape — <span class="mono">LocalParakeet</span>, <span class="mono">CloudEngines</span>, <span class="mono">WsSession</span>, <span class="mono">ModelManager</span> — with five engines. Spokenly's breadth is not the lesson; its <em>verification</em> is. Every local model carries a sha256 in the catalog, is extracted to internal storage and is re-checked before load, which is the pattern Reev's ModelManager mostly follows already.</p>
+  <p>Reev's <span class="mono">stt/</span> package already has the same shape - <span class="mono">LocalParakeet</span>, <span class="mono">CloudEngines</span>, <span class="mono">WsSession</span>, <span class="mono">ModelManager</span> - with five engines. Spokenly's breadth is not the lesson; its <em>verification</em> is. Every local model carries a sha256 in the catalog, is extracted to internal storage and is re-checked before load, which is the pattern Reev's ModelManager mostly follows already.</p>
 </section>
 
 <section class="page">
   <div class="kicker">The dictation loop</div>
   <h2>A bubble that is a state machine, not a button</h2>
-  <p>The whole product hinges on one 294×181 px overlay and the six states behind it. The service adds a Compose view as <span class="mono">TYPE_ACCESSIBILITY_OVERLAY</span>, <span class="mono">WRAP_CONTENT</span>, gravity top-end, <span class="mono">FLAG_NOT_FOCUSABLE | FLAG_WATCH_OUTSIDE_TOUCH</span>, translucent, and — the line that makes it usable — <span class="mono">INSET_PARENT_FRAME_BY_IME</span> so it rides the keyboard's top edge instead of hiding under it. Initial offset is one third down the screen; drag moves it, and a touch outside sends <span class="mono">ACTION_OUTSIDE</span> to collapse it.</p>
-  <p>The visual states are an enum in the UI layer: <span class="mono">IDLE, RECORDING, TRANSCRIBING, PROCESSING, INSERTED, COLLAPSED</span>. Idle is a compact pill with a white mic disc and a chevron. Tapping it swaps to a wide pill holding a cancel ✕, a live level row, a running timer and a confirm ✓ — and starts a sound cue plus a forward notification. Edge corner radius animates 26 dp to 16 dp on a 480 ms spring, so the shape change reads as a squash, not a swap.</p>
+  <p>The whole product hinges on one 294×181 px overlay and the six states behind it. The service adds a Compose view as <span class="mono">TYPE_ACCESSIBILITY_OVERLAY</span>, <span class="mono">WRAP_CONTENT</span>, gravity top-end, <span class="mono">FLAG_NOT_FOCUSABLE | FLAG_WATCH_OUTSIDE_TOUCH</span>, translucent, and - the line that makes it usable - <span class="mono">INSET_PARENT_FRAME_BY_IME</span> so it rides the keyboard's top edge instead of hiding under it. Initial offset is one third down the screen; drag moves it, and a touch outside sends <span class="mono">ACTION_OUTSIDE</span> to collapse it.</p>
+  <p>The visual states are an enum in the UI layer: <span class="mono">IDLE, RECORDING, TRANSCRIBING, PROCESSING, INSERTED, COLLAPSED</span>. Idle is a compact pill with a white mic disc and a chevron. Tapping it swaps to a wide pill holding a cancel ✕, a live level row, a running timer and a confirm ✓ - and starts a sound cue plus a forward notification. Edge corner radius animates 26 dp to 16 dp on a 480 ms spring, so the shape change reads as a squash, not a swap.</p>
 
   <div class="two">
     <figure><img src="assets/s5.png" alt="Idle bubble above the keyboard"><figcaption>Idle. Compact pill, white mic disc, chevron to expand; parked above the keyboard by the IME inset flag.</figcaption></figure>
@@ -163,10 +163,10 @@
   </div>
 
   <h3>Sound and notification carry the state outside the bubble</h3>
-  <p>A <span class="mono">SoundPool</span> is loaded with two cues, <span class="mono">raw/start</span> and <span class="mono">raw/end</span>, played on stream <span class="mono">USAGE_ASSISTANCE_SONIFICATION</span> so they duck under media. Dictation runs in a foreground service typed <span class="mono">microphone</span> with an ongoing, low-importance notification titled <em>Spokenly is listening</em> on a <span class="mono">dictation</span> channel. If Android refuses the foreground start, the catch block sets the state back to idle, re-renders the bubble, raises a toast — "Android didn't let Spokenly start recording. Try again." — and stops the service cleanly. Nothing is left half-lit.</p>
+  <p>A <span class="mono">SoundPool</span> is loaded with two cues, <span class="mono">raw/start</span> and <span class="mono">raw/end</span>, played on stream <span class="mono">USAGE_ASSISTANCE_SONIFICATION</span> so they duck under media. Dictation runs in a foreground service typed <span class="mono">microphone</span> with an ongoing, low-importance notification titled <em>Spokenly is listening</em> on a <span class="mono">dictation</span> channel. If Android refuses the foreground start, the catch block sets the state back to idle, re-renders the bubble, raises a toast - "Android didn't let Spokenly start recording. Try again." - and stops the service cleanly. Nothing is left half-lit.</p>
 
   <div class="note">
-    <p><strong>For Reev.</strong> <span class="mono">ui/VoicePanel.kt</span> and <span class="mono">ui/OverlayView.kt</span> already exist. The gap is not the panel, it is the state contract: make recording, transcribing, inserting and failed first-class states with their own shape, label and cue, and make every exit path restore idle in one call. An IME does not need the accessibility overlay at all — the panel can live inside the keyboard window.</p>
+    <p><strong>For Reev.</strong> <span class="mono">ui/VoicePanel.kt</span> and <span class="mono">ui/OverlayView.kt</span> already exist. The gap is not the panel, it is the state contract: make recording, transcribing, inserting and failed first-class states with their own shape, label and cue, and make every exit path restore idle in one call. An IME does not need the accessibility overlay at all - the panel can live inside the keyboard window.</p>
   </div>
 </section>
 
@@ -177,7 +177,7 @@
   <ol>
     <li><strong>Accessibility input connection.</strong> <span class="mono">service.getInputMethod().getCurrentInputConnection().commitText(text, 1, null)</span>. This commits into the focused editor with cursor and selection intact, no clipboard, no paste intent. For <em>insert and send</em> the same connection issues <span class="mono">performEditorAction(4)</span> (IME_ACTION_SEND).</li>
     <li><strong>Focus and paste.</strong> If the connection is gone the service takes <span class="mono">findFocus(FOCUS_INPUT)</span>; a non-editable node falls through, an editable one gets the text on the clipboard and <span class="mono">performAction(ACTION_PASTE)</span>.</li>
-    <li><strong>Clipboard plus a truth-telling toast.</strong> If the paste action is refused the text stays on the clipboard and a toast says the insert failed and where the text went — never a silent loss.</li>
+    <li><strong>Clipboard plus a truth-telling toast.</strong> If the paste action is refused the text stays on the clipboard and a toast says the insert failed and where the text went - never a silent loss.</li>
   </ol>
   <p>The mode's delivery action gates all of it: <em>insert</em>, <em>insert and send</em>, <em>copy only</em>, or <em>history only</em>. A separate <em>auto-copy</em> preference forces the clipboard path for users who want to review before pasting.</p>
 
@@ -185,18 +185,18 @@
   <p>Before the core delivers, the host answers <span class="mono">cursorContext()</span> by calling <span class="mono">getSurroundingText(2000, 2000, 0)</span> and slicing at the selection: everything before the caret, everything after. The core consumes it two ways.</p>
   <ul>
     <li><strong>Mechanical polish.</strong> Smart spacing and smart capitalisation are decided here. Log lines name the rules: "SmartCapitalization: uppercase decided, before: ", "SmartSpacing: no leading space, the characters before the cursor are whitespace", "SmartCapitalization: keeping lowercase, the previous sentence has no final punctuation". A dictation that begins mid-sentence stays lowercase without a leading space.</li>
-    <li><strong>Semantic continuity.</strong> The cleanup model receives the preceding text with the transcript, so it continues the user's sentence and register instead of writing a fresh one — "CleanupModelStep: Dropped the mark of the previous sentence because a space is before the cursor".</li>
+    <li><strong>Semantic continuity.</strong> The cleanup model receives the preceding text with the transcript, so it continues the user's sentence and register instead of writing a fresh one - "CleanupModelStep: Dropped the mark of the previous sentence because a space is before the cursor".</li>
   </ul>
 
   <div class="callout">
-    <p><strong>Observed failure worth designing around.</strong> On this ColorOS build the accessibility input method never started in third-party apps: WhatsApp, Telegram and Chrome all showed a focused field and a keyboard, and no bubble. Inside Spokenly's own practice field — which sets <span class="mono">privateImeOptions="app.spokenly.bubbleTest"</span> — it worked every time. The bubble gate requires <span class="mono">getWindows()</span> to report an IME window and a non-null editor info; when either is missing it is torn down. An IME owns its connection outright, which is why Reev's <span class="mono">commitText</span> path will not have this hole.</p>
+    <p><strong>Observed failure worth designing around.</strong> On this ColorOS build the accessibility input method never started in third-party apps: WhatsApp, Telegram and Chrome all showed a focused field and a keyboard, and no bubble. Inside Spokenly's own practice field - which sets <span class="mono">privateImeOptions="app.spokenly.bubbleTest"</span> - it worked every time. The bubble gate requires <span class="mono">getWindows()</span> to report an IME window and a non-null editor info; when either is missing it is torn down. An IME owns its connection outright, which is why Reev's <span class="mono">commitText</span> path will not have this hole.</p>
   </div>
 </section>
 <section class="page">
   <div class="kicker">Modes</div>
   <h2>The mode is the product: 16 fields that turn one transcript into the right utterance for the app you are in</h2>
   <p>A Spokenly mode is a record, not a toggle. The core's <span class="mono">Mode</span> struct carries an id, name, description, main prompt, shortcut, trigger words, output model, LLM provider and its fallback, transcription model, reasoning effort, custom system prompt, temperature, cleanup model, cleanup tone, activation mode, an app action (<span class="mono">autoInsert</span> / <span class="mono">pasteAndSend</span> / <span class="mono">copyToClipboard</span> / <span class="mono">historyOnly</span>), a smart-settings override and a bundle identifier. Modes can be reordered and moved; a shortcut claimed twice is stripped from the second mode with a log line.</p>
-  <p>Activation is one of <em>automatic</em>, <em>push to talk</em> or <em>toggle</em>. Trigger words switch mode mid-session — "TranscriptProcessingService: trigger word picked mode '…'" — and word replacements run as regex or literal, before or after the AI stage, so "reev" can become "Reev" without teaching the model anything.</p>
+  <p>Activation is one of <em>automatic</em>, <em>push to talk</em> or <em>toggle</em>. Trigger words switch mode mid-session - "TranscriptProcessingService: trigger word picked mode '…'" - and word replacements run as regex or literal, before or after the AI stage, so "reev" can become "Reev" without teaching the model anything.</p>
 
   <div class="two">
     <figure><img src="assets/md.png" alt="Modes list"><figcaption>Three modes ship by default: a pass-through default, one for chat, one for AI prompts. Prompt text is the row subtitle, so behaviour is legible without opening anything.</figcaption></figure>
@@ -222,40 +222,40 @@
 <section class="page">
   <div class="kicker">Onboarding and copy</div>
   <h2>Seven steps that earn the permission before asking for it, and end with a real sentence</h2>
-  <p>The flow is a paywall first, then an accessibility rationale, then practice — and the rationale is the best-written screen in the app. It states the mechanism, the benefit and the limit in three two-line rows: shows the button when you type in any app, inserts your text into the selected field, reads nothing else and collects nothing. The service description string repeats it for the system dialog.</p>
+  <p>The flow is a paywall first, then an accessibility rationale, then practice - and the rationale is the best-written screen in the app. It states the mechanism, the benefit and the limit in three two-line rows: shows the button when you type in any app, inserts your text into the selected field, reads nothing else and collects nothing. The service description string repeats it for the system dialog.</p>
 
   <div class="two">
     <figure><img src="assets/s3.png" alt="Accessibility rationale"><figcaption>Hero glyph, one claim per row, a decline option that is not a dead end. Segmented progress tells the user exactly where they are.</figcaption></figure>
     <figure><img src="assets/s4.png" alt="Practice screen"><figcaption>Practice: numbered steps, an oversized field, and the bubble live above the keyboard. Step one ticks itself when the field is tapped.</figcaption></figure>
   </div>
 
-  <p>Practice is not a video or a tooltip. It puts a real field on screen, ticks step one when it is tapped, and only advances when a transcript actually returns — then closes on "The Spokenly button is ready! You can now dictate in any app with the Spokenly button." The user leaves having dictated once.</p>
+  <p>Practice is not a video or a tooltip. It puts a real field on screen, ticks step one when it is tapped, and only advances when a transcript actually returns - then closes on "The Spokenly button is ready! You can now dictate in any app with the Spokenly button." The user leaves having dictated once.</p>
 
   <h3>Copy rules this app follows</h3>
   <ul>
     <li><strong>Name the next action in every error.</strong> "No sound was detected. Check your microphone and try again." "No microphone was found. Connect one and try again." "Local-only mode blocks online voice models. Turn it off or pick a local model." "You need to sign in to transcribe. Sign in, then try again."</li>
     <li><strong>Explain the surprising state before it happens.</strong> "Keep Spokenly open and stay on this screen until setup is complete" sits under the download bar, with elapsed minutes and a storage warning on larger models.</li>
     <li><strong>Be specific about consequences, not vague.</strong> "Live transcription uses more battery and can be slightly less accurate." "Cleanup adds a short delay." "Auto-copy puts every transcript on the clipboard, so other apps can read it."</li>
-    <li><strong>Label everything for a screen reader.</strong> Every control in the bubble and the panel has a name — "Start dictation", "Stop dictation", "Cancel and discard", "Change mode". The bubble announces "Inserted in &lt;app&gt;" on success.</li>
+    <li><strong>Label everything for a screen reader.</strong> Every control in the bubble and the panel has a name - "Start dictation", "Stop dictation", "Cancel and discard", "Change mode". The bubble announces "Inserted in &lt;app&gt;" on success.</li>
   </ul>
 
   <div class="note">
-    <p><strong>For Reev.</strong> Reev's 0.1.2 release already exposed every key, the mic and the voice panel to TalkBack — the vocabulary is there. What is missing is a rationale screen for the microphone and a practice loop before the user is dropped into a bare keyboard. Copy the row structure and the "reads nothing else" framing; it is the difference between a permission and a decision.</p>
+    <p><strong>For Reev.</strong> Reev's 0.1.2 release already exposed every key, the mic and the voice panel to TalkBack - the vocabulary is there. What is missing is a rationale screen for the microphone and a practice loop before the user is dropped into a bare keyboard. Copy the row structure and the "reads nothing else" framing; it is the difference between a permission and a decision.</p>
   </div>
 </section>
 
 <section class="page">
   <div class="kicker">The rest of the surface</div>
   <h2>The same discipline holds in the screens nobody screenshots for a launch post</h2>
-  <p>Settings, model catalogue, history and the result state are where dictation apps usually rot. Here each one keeps the same rules: one decision per row, a plain-language consequence, and a state that names what just happened. The point of showing them is not the feature list — it is that the restraint is systematic rather than a marketing veneer.</p>
+  <p>Settings, model catalogue, history and the result state are where dictation apps usually rot. Here each one keeps the same rules: one decision per row, a plain-language consequence, and a state that names what just happened. The point of showing them is not the feature list - it is that the restraint is systematic rather than a marketing veneer.</p>
 
-  <div class="two"><figure><img src="assets/st.png" alt="Settings"><figcaption>Settings groups four toggles that all change behaviour the user can feel — auto-copy, smart spacing, smart capitalisation, local-only — each with an inline info affordance rather than a help article. Appearance is a three-way value, not a switch.</figcaption></figure>
+  <div class="two"><figure><img src="assets/st.png" alt="Settings"><figcaption>Settings groups four toggles that all change behaviour the user can feel - auto-copy, smart spacing, smart capitalisation, local-only - each with an inline info affordance rather than a help article. Appearance is a three-way value, not a switch.</figcaption></figure>
   <figure><img src="assets/vm.png" alt="Voice models, local tab"><figcaption>Model catalogue, split into cloud, local and own keys. Installed state is a tick plus delete; absent state is a download with the exact size. Parakeet V3, 473 MB, is the shipped default.</figcaption></figure></div>
   <div class="two"><figure><img src="assets/hs.png" alt="History"><figcaption>History is a plain reverse-chronological list with a search pill, row text and timestamp. The chevron is the only affordance, so nothing competes with reading.</figcaption></figure>
   <figure><img src="assets/mp.png" alt="Dictation details"><figcaption>The detail sheet is the provenance trail: audio scrubbing, the original transcript, then copy, share, retry, then date, duration, model, mode and the app it went into.</figcaption></figure></div>
 
   <div class="two">
-    <figure><img src="assets/tr1.png" alt="In-app recording"><figcaption>The in-app recorder: timer, level row, red stop, grey cancel — a different grammar from the bubble because here the app owns the field.</figcaption></figure>
+    <figure><img src="assets/tr1.png" alt="In-app recording"><figcaption>The in-app recorder: timer, level row, red stop, grey cancel - a different grammar from the bubble because here the app owns the field.</figcaption></figure>
     <figure><img src="assets/st3.png" alt="Result state"><figcaption>Result text sits bare on the page with Share and Copy beneath it. No card, no chrome, nothing to dismiss.</figcaption></figure>
   </div>
 
@@ -307,11 +307,11 @@
     <li><strong>Privacy surface.</strong> Cursor context means the keyboard now reads text it did not type. Reev's privacy note has to say so, and the local-only switch has to hold for cleanup too.</li>
     <li><strong>Accessibility overlay, if added.</strong> It is a second, permanently visible window with a second permission to explain, and on ColorOS it was unreliable. Add it only for the hardware-keyboard case.</li>
     <li><strong>Prompt maintenance.</strong> Every prompt is a product surface that will drift with model upgrades. Keep them in one versioned file with a test that asserts output shape, exactly as Spokenly's shared system prompt does.</li>
-    <li><strong>Licensing.</strong> Parakeet weights are CC-BY-4.0; whisper.cpp is MIT with model weights under MIT from OpenAI. The cleanup GGUF is theirs — check its licence before redistributing, or train a replacement.</li>
+    <li><strong>Licensing.</strong> Parakeet weights are CC-BY-4.0; whisper.cpp is MIT with model weights under MIT from OpenAI. The cleanup GGUF is theirs - check its licence before redistributing, or train a replacement.</li>
   </ul>
 
   <div class="rule-hard"></div>
-  <h3>Appendix — evidence</h3>
+  <h3>Appendix - evidence</h3>
   <p>Working directory <span class="mono">~/.hermes/cache/scratch/spokenly/</span>: <span class="mono">base.apk</span>, <span class="mono">split_arm64.apk</span>, <span class="mono">pkg.json</span> (manifest evidence), <span class="mono">res.json</span> (decoded resources), <span class="mono">jadxout/</span> (full decompile), <span class="mono">so/…/spokenly.strings.txt</span> (native strings, 8,852 lines), <span class="mono">en_copy.txt</span> (378 English UI strings by file), and the eighteen screenshots reproduced here. Key source reads: <span class="mono">app/spokenly/DictationAccessibilityService.java</span>, <span class="mono">defpackage/n4.java</span> (delivery ladder), <span class="mono">defpackage/c3.java</span> (cursor context), <span class="mono">defpackage/j10.java</span> (editor filter), <span class="mono">defpackage/fk.java</span> (bubble states).</p>
   <p style="color:#8B8F9C;font-size:8.6pt">Prepared for Reev. Static analysis never executed the APK; runtime observations are from a CPH2745 on Android 16 with ColorOS 16, Spokenly 1.0.2 (8), local-only mode on and Parakeet V3 installed.</p>
 </section>

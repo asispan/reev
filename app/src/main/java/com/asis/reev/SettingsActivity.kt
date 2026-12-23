@@ -217,7 +217,7 @@ class SettingsActivity : Activity() {
         // ---- ai
         val ai = section("AI rewrite (optional)")
         ai.addView(text("Modes with instructions send the transcript to an OpenAI-compatible endpoint. " +
-            "Without a key, modes still work — you get local cleanup only.", 13f, sub))
+            "Without a key, modes still work - you get local cleanup only.", 13f, sub))
         ai.addView(text("Endpoint", 13.5f, fg, bold = true).also { it.setPadding(0, dpi(12), 0, dpi(4)) })
         ai.addView(field(prefs.aiBase, "https://api.openai.com/v1", false) { prefs.aiBase = it })
         ai.addView(text("Model", 13.5f, fg, bold = true).also { it.setPadding(0, dpi(12), 0, dpi(4)) })

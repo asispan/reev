@@ -35,7 +35,7 @@ object DictationPolish {
     fun firstWord(text: String): String = text.takeWhile { it.isLetter() || it == '\'' || it == '\u2019' }
 
     /**
-     * Apply [plan] to [text] and add the trailing space a finished sentence needs — unless the caret
+     * Apply [plan] to [text] and add the trailing space a finished sentence needs - unless the caret
      * already sits against punctuation. [isKnownWord] decides the mid-sentence lower-casing.
      */
     fun apply(text: String, plan: Plan, ctx: CursorContext = CursorContext.EMPTY, isKnownWord: (String) -> Boolean = { false }): String {

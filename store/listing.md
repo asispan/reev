@@ -1,4 +1,4 @@
-# Reev — Play Store listing
+# Reev - Play Store listing
 
 ## App name (≤30)
 Reev: Private Voice Keyboard

@@ -4,7 +4,7 @@ package com.asis.reev.polish
  * The text either side of the caret at the moment dictation starts.
  *
  * Read once per utterance: it decides the mechanical polish (spacing, capitalisation) and is the
- * context an AI transform sees. Never held across editors — see [of].
+ * context an AI transform sees. Never held across editors - see [of].
  */
 data class CursorContext(val before: String, val after: String) {
 

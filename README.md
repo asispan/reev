@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/hero.jpg" alt="Reev — Speak. Reev types." width="100%">
+  <img src="docs/hero.jpg" alt="Reev - Speak. Reev types." width="100%">
 </p>
 
 <p align="center">
@@ -120,7 +120,7 @@ Measured on one Snapdragon 8 Elite Gen 5 phone running Android 16. Each engine g
 | Cartesia ink-2 | 1.71 s | **0.11 s** | exact |
 | Smallest pulse | 1.08 s | 0.19 s | missed one sentence break |
 | ElevenLabs scribe_v2_realtime | 2.29 s | 0.47 s | exact |
-| Sarvam | — | — | not benchmarked yet |
+| Sarvam | - | - | not benchmarked yet |
 
 Real-mic check (audio played from a speaker into the phone's mic): Parakeet Ultra transcribed 10.9 s of speech in 650 ms, word for word.
 

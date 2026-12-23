@@ -14,7 +14,7 @@ import com.asis.reev.mode.DeliveryAction
  *
  * The mode states intent; the editor decides mechanism. "Send" degrades to a plain insert when the
  * field has no send action, and every path that cannot insert falls back to the clipboard so the text
- * is never lost — except in sensitive fields, where nothing is delivered at all. Clipboard clips
+ * is never lost - except in sensitive fields, where nothing is delivered at all. Clipboard clips
  * are marked sensitive so the transcript stays out of the system clipboard preview.
  */
 object Delivery {
@@ -45,6 +45,14 @@ object Delivery {
         }
         return Result.INSERTED
     }
+
+    /**
+     * "Insert and send" fires the editor's send action with no chance to review. When the AI rewrite
+     * saw text already in the field - which may be someone else's, and may carry injected
+     * instructions - insert only, so the user reviews before anything leaves the device.
+     */
+    fun guardAutoSend(action: DeliveryAction, modelSawFieldText: Boolean): DeliveryAction =
+        if (action == DeliveryAction.INSERT_SEND && modelSawFieldText) DeliveryAction.INSERT else action
 
     /** True when the editor really has a send-ish action and has not opted out of enter handling. */
     fun canSend(info: EditorInfo?): Boolean {

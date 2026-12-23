@@ -16,7 +16,7 @@ object KeyNames {
         "¥" to "Yen", "₹" to "Rupee", "¢" to "Cent", "^" to "Caret", "°" to "Degree", "=" to "Equals",
         "{" to "Left brace", "}" to "Right brace", "%" to "Percent", "‰" to "Per mille", "©" to "Copyright",
         "®" to "Registered", "™" to "Trademark", "[" to "Left bracket", "]" to "Right bracket",
-        "<" to "Less than", ">" to "Greater than", "…" to "Ellipsis", "–" to "En dash", "—" to "Em dash",
+        "<" to "Less than", ">" to "Greater than", "…" to "Ellipsis", "–" to "En dash", " - " to "Em dash",
         "·" to "Middle dot", "±" to "Plus minus", "★" to "Star", "†" to "Dagger", "¡" to "Inverted exclamation mark",
         "¿" to "Inverted question mark", "“" to "Left double quote", "”" to "Right double quote",
         "‘" to "Left single quote", "’" to "Right single quote",

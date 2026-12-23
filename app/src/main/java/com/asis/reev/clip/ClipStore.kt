@@ -35,7 +35,7 @@ class ClipStore private constructor(private val ctx: Context) {
     /** Goes up when the list is cleared or saving is turned off, so an image still being copied is dropped. */
     private var imageJobs = 0
     private val waiting = ArrayList<() -> Unit>()
-    private val purge = Runnable { all(); onChange?.invoke() }
+    private val purge = Runnable { all(); schedulePurge(); onChange?.invoke() }   // re-arm: the clock may have been set back
 
     /** Called on the main thread after the list changed. */
     var onChange: (() -> Unit)? = null

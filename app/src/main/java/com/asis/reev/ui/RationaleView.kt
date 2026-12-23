@@ -36,7 +36,7 @@ class RationaleView(ctx: Context, private val pal: Palette) : LinearLayout(ctx) 
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         })
         addView(TextView(ctx).apply {
-            text = "The mic stays shut until you hold the button."
+            text = "The mic stays shut until you tap the mic or hold the button."
             textSize = 13f
             setTextColor(pal.subText)
             setPadding(0, dp(3), 0, dp(10))

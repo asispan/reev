@@ -255,9 +255,15 @@ class SettingsActivity : Activity() {
         toggle(typ, "Remove filler words (um, uh) from dictation", prefs.removeFillers) { prefs.removeFillers = it }
         toggle(typ, "Mic button starts listening immediately", prefs.autoStartVoice) { prefs.autoStartVoice = it }
         toggle(typ, "Hands-free dictation stops after 3 seconds of silence", prefs.autoStopSilence) { prefs.autoStopSilence = it }
+        toggle(typ, "Clipboard: keep copied text and images for 1 hour", prefs.clipboard) { com.asis.reev.clip.ClipStore.get(this).setEnabled(it) }
+        toggle(typ, "Offer recently copied text above the keys", prefs.clipSuggest) { prefs.clipSuggest = it }
         toggle(typ, "Add a space when dictating mid-sentence", prefs.smartSpacing) { prefs.smartSpacing = it }
         toggle(typ, "Keep a dictation history", prefs.historyEnabled) { prefs.historyEnabled = it }
         typ.addView(button("Open history") { startActivity(Intent(this, HistoryActivity::class.java)) }, spaced())
+        typ.addView(button("Clear clipboard") {
+            com.asis.reev.clip.ClipStore.get(this).clear()
+            android.app.AlertDialog.Builder(this).setMessage("Reev's saved clips, including pinned ones, are deleted from this phone.").setPositiveButton("OK", null).show()
+        }, spaced())
         typ.addView(button("Forget learned words") {
             Suggest.forgetAll(this)
             android.app.AlertDialog.Builder(this).setMessage("Learned words deleted from this phone.").setPositiveButton("OK", null).show()

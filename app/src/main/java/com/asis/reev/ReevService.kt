@@ -1,6 +1,9 @@
 package com.asis.reev
 
 import android.Manifest
+import android.app.KeyguardManager
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
@@ -13,6 +16,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputContentInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.asis.reev.audio.MicRecorder
@@ -22,6 +27,10 @@ import com.asis.reev.stt.Engines
 import com.asis.reev.stt.FinalOnce
 import com.asis.reev.stt.SttCallback
 import com.asis.reev.stt.SttSession
+import com.asis.reev.clip.Clip
+import com.asis.reev.clip.ClipStore
+import com.asis.reev.clip.ClipText
+import com.asis.reev.ui.ClipboardView
 import com.asis.reev.ui.EmojiView
 import com.asis.reev.ui.KbMode
 import com.asis.reev.ui.KeyboardView
@@ -47,12 +56,13 @@ import com.asis.reev.ui.RationaleView
 import com.asis.reev.ui.dpi
 
 class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener,
-    EmojiView.Listener, VoicePanel.Listener, RationaleView.Listener {
+    EmojiView.Listener, VoicePanel.Listener, RationaleView.Listener, ClipboardView.Listener {
 
     private lateinit var prefs: Prefs
     private lateinit var suggest: Suggest
     private lateinit var modeStore: ModeStore
     private lateinit var history: HistoryStore
+    private lateinit var clips: ClipStore
     private val main = Handler(Looper.getMainLooper())
 
     private var root: FrameLayout? = null
@@ -94,6 +104,9 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         prefs = Prefs(this)
         modeStore = ModeStore(this)
         history = HistoryStore(this)
+        clips = ClipStore.get(this)
+        clips.onChange = { onClipsChanged() }
+        clipboardManager?.addPrimaryClipChangedListener(clipListener)
         prefs.sp.registerOnSharedPreferenceChangeListener(themeListener)
         suggest = Suggest(this)
         Engines.warm(this, prefs.engine)
@@ -108,11 +121,14 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     override fun onCreateInputView(): View {
         val pal = Palette.of(this)
         builtPalette = pal
-        emoji = null
+        emoji = null; clipPanel = null; rationale = null
         overlay = OverlayView(this, pal)
         topBar = TopBar(this, pal).also { it.listener = this; it.micEnabled = !sensitive }
         keyboard = KeyboardView(this, pal).also { it.listener = this; it.overlay = overlay; it.previewsEnabled = !sensitive }
-        voice = VoicePanel(this, pal).also { it.listener = this }
+        voice = VoicePanel(this, pal).also { v ->
+            v.listener = this
+            v.onState = { topBar.listening = it == VoicePanel.State.RECORDING || it == VoicePanel.State.LATCHED }
+        }
         content = FrameLayout(this)
         content.addView(keyboard)
         val col = LinearLayout(this).apply {
@@ -147,7 +163,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     private fun applyPrefs() {
         val h = prefs.haptics
-        keyboard.hapticsOn = h; topBar.hapticsOn = h; voice.hapticsOn = h; emoji?.hapticsOn = h
+        keyboard.hapticsOn = h; topBar.hapticsOn = h; voice.hapticsOn = h; emoji?.hapticsOn = h; clipPanel?.hapticsOn = h
         keyboard.glideEnabled = prefs.glideTyping
         voice.engineLabel = prefs.engine.short
         applyHinglish()
@@ -199,6 +215,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         if (this::voice.isInitialized) voice.modeLabel = modeStore.resolve(info.packageName, prefs.modeOverride).takeIf { !it.fallback }?.name.orEmpty()
         clearGlide()
         updateShift(); updateSuggestions()
+        captureClip()   // copied while the keyboard process wasn't running
     }
 
     private fun clearGlide() { glideWord = null; glideAlts = emptyList(); afterGlide = false }
@@ -227,6 +244,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     // ---------------- panels ----------------
     private fun showKeys() {
         if (root == null) return
+        returnToKeys = false
+        topBar.visibility = View.VISIBLE
         content.removeAllViews(); content.addView(keyboard)
         topBar.voiceMode = false
         updateSuggestions()
@@ -239,12 +258,14 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         val e = emoji ?: EmojiView(this, Palette.of(this)) { prefs.recentEmoji.split(' ').filter { it.isNotEmpty() } }
             .also { it.listener = this; it.hapticsOn = prefs.haptics; emoji = it }
         e.rebuild()
+        topBar.visibility = View.VISIBLE
         content.removeAllViews(); content.addView(e)
         topBar.voiceMode = false
         say("Emoji")
     }
 
     private fun showVoice() {
+        topBar.visibility = View.VISIBLE
         content.removeAllViews(); content.addView(voice)
         topBar.voiceMode = true
         // Holding a button isn't possible with a screen reader exploring by touch: there the talk button toggles.
@@ -257,9 +278,14 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         voice.hintTappable = reason != null          // tap the hint to open Reev settings
         voice.talkEnabled = reason == null
         if (reason != null) topBar.status = offStatus()
-        if (reason == null && !prefs.autoStartVoice) say("Voice typing")
+        // With a screen reader its own speech would be recorded, so there it only starts by itself if asked to.
+        val autoStart = reason == null && prefs.autoStartVoice && (!explore || prefs.autoStartVoiceChosen)
+        if (reason == null && !autoStart) say("Voice typing")
         Engines.warm(this, prefs.engine)
-        if (reason == null && prefs.autoStartVoice) { onTalkStart(); voice.state = VoicePanel.State.LATCHED }
+        if (autoStart) {
+            onTalkStart()
+            if (voice.state == VoicePanel.State.RECORDING) voice.state = VoicePanel.State.LATCHED
+        } else if (!prefs.practiced && voice.hint == null) voice.hint = "Hold the mic and say a sentence"
     }
 
     // ---------------- editing helpers ----------------
@@ -300,6 +326,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     private fun updateSuggestions() {
         if (!this::topBar.isInitialized || topBar.voiceMode) return
+        topBar.clips = clipChips()
         if (noSuggest) { topBar.suggestions = emptyList(); return }
         val w = wordBeforeCursor()
         val gw = glideWord
@@ -318,6 +345,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     // ---------------- KeyboardView.Listener ----------------
     override fun onKeyText(text: String) {
+        dropChip()
         val ic = currentInputConnection ?: return
         if (text == " ") { afterGlide = false; glideWord = null; onSpaceKey(); return }
         if (afterGlide) {
@@ -496,6 +524,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     private fun commitGlide(cands: List<String>, shift: ShiftState) {
         val ic = currentInputConnection ?: return
         if (cands.isEmpty()) return
+        dropChip()
         val withForms = (cands.take(1) + suggest.contractionsOf(cands[0]) + cands.drop(1)).distinct()
         val shown = withForms.map { suggest.display(it, capFirst = shift == ShiftState.ON, allCaps = shift == ShiftState.LOCKED) }
         val word = shown[0]
@@ -516,6 +545,90 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     private var rationale: RationaleView? = null
 
+    // ---------------- clipboard ----------------
+    private val clipboardManager by lazy { getSystemService(ClipboardManager::class.java) }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureClip() }
+    private var clipPanel: ClipboardView? = null
+    /** The clip offered above the keys: from the copy until something is typed or pasted, at most [CHIP_MS]. */
+    private var chip: Clip? = null
+    private var chipTexts: List<String> = emptyList()
+
+    /** Clips are hidden on the lock screen, where anyone can open a keyboard by replying to a notification. */
+    private fun deviceLocked() = getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+
+    private fun captureClip() = clips.capture(sensitive) { c ->
+        chip = c.takeIf { prefs.clipSuggest }
+        if (root != null) updateSuggestions()
+    }
+
+    private fun clipChips(): List<String> {
+        val c = chip
+        chipTexts = if (c == null || sensitive || !prefs.clipboard || deviceLocked() ||
+            System.currentTimeMillis() - c.time > CHIP_MS) emptyList()
+        else if (c.image != null) listOf("Image") else listOf(c.text) + ClipText.parts(c.text)
+        return chipTexts
+    }
+
+    private fun dropChip() { if (chip != null) { chip = null; if (this::topBar.isInitialized) topBar.clips = emptyList() } }
+
+    private fun onClipsChanged() {
+        val c = chip
+        if (c != null && clips.all().none { it.id == c.id }) dropChip()   // deleted or expired
+        clipPanel?.takeIf { it.isAttachedToWindow }?.refresh()
+    }
+
+    override fun onClipChip(index: Int) {
+        val c = chip ?: return
+        if (c.image != null) { pasteImage(c); dropChip(); updateSuggestions(); return }
+        chipTexts.getOrNull(index)?.let { pasteText(it) }
+    }
+
+    override fun onClipboard() {
+        if (root == null) return
+        val p = clipPanel ?: ClipboardView(this, Palette.of(this), clips) { topBar.measuredHeight + keyboard.measuredHeight }
+            .also { it.listener = this; it.hapticsOn = prefs.haptics; clipPanel = it }
+        clips.load()
+        captureClip()
+        p.open(prefs.clipboard, deviceLocked())
+        content.removeAllViews(); content.addView(p)
+        topBar.visibility = View.GONE
+        say("Clipboard")
+    }
+
+    override fun onClipBack() { showKeys(); say("Keyboard") }
+
+    override fun onClipEnabled(on: Boolean) {
+        clips.setEnabled(on)
+        if (!on) dropChip()
+        clipPanel?.update(on, deviceLocked())
+        say(if (on) "Clipboard on" else "Clipboard off")
+    }
+
+    override fun onClipPaste(clip: Clip) { if (clip.image != null) pasteImage(clip) else pasteText(clip.text) }
+
+    private fun pasteText(text: String) {
+        currentInputConnection?.commitText(text, 1)
+        dropChip(); clearGlide()
+        lastCorrection = null; autoSpaced = false
+        updateShift(); updateSuggestions()
+    }
+
+    /** Images go through the editor's rich-content API; many text boxes don't take them. */
+    private fun pasteImage(clip: Clip) {
+        val mime = clip.mime ?: return
+        val accepts = currentInputEditorInfo?.contentMimeTypes?.any { ClipDescription.compareMimeTypes(mime, it) } == true
+        val ok = accepts && runCatching {
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.clips", clips.imageFile(clip))
+            currentInputConnection?.commitContent(InputContentInfo(uri, ClipDescription("Image", arrayOf(mime))),
+                InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null) == true
+        }.getOrDefault(false)
+        if (ok) return
+        val msg = "This text box doesn't take images"
+        if (clipPanel?.isAttachedToWindow == true) clipPanel?.notify(msg) else say(msg)
+    }
+
+    private companion object { const val CHIP_MS = 5 * 60 * 1000L }
+
     override fun onMic() {
         if (sensitive) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -523,8 +636,12 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
             return
         }
         showVoice()
-        if (!prefs.practiced && voice.hint == null) voice.hint = "Hold the mic and say a sentence"
     }
+
+    /** The mic in the corner tapped again: insert what was said and go back to the keys. */
+    override fun onMicStop() { returnToKeys = true; onTalkStop() }
+
+    private var returnToKeys = false
 
     /** Ask in the keyboard before the system dialog, so the first request is a decision. */
     private fun showRationale() {
@@ -557,7 +674,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         if (sensitive) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             showVoice()
-            if (!prefs.practiced && voice.hint == null) voice.hint = "Hold the mic and say a sentence"
         } else {
             showRationale()
         }
@@ -636,6 +752,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     override fun onTalkStart() {
         if (session != null) return
+        returnToKeys = false
         val engine = Engines.create(this, prefs.engine)
         engine.notReadyReason()?.let { notReady(it); return }
         voice.hint = null; voice.insertedIn = ""; voice.talkEnabled = true
@@ -669,6 +786,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         if (!rec.start()) {
             s.cancel(); session = null
             voice.hint = "Microphone unavailable"; voice.state = VoicePanel.State.IDLE
+            topBar.transcriptPending = false; topBar.status = "Microphone unavailable"
             return
         }
         recorder = rec
@@ -756,7 +874,10 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         topBar.transcriptPending = false; topBar.status = "Error"
         say(msg)
         main.postDelayed(Runnable {
-            if (id == sessionId && voice.state == VoicePanel.State.ERROR) { voice.state = VoicePanel.State.IDLE; voice.hint = null }
+            if (id == sessionId && voice.state == VoicePanel.State.ERROR) {
+                voice.state = VoicePanel.State.IDLE; voice.hint = null
+                if (returnToKeys) showKeys()
+            }
         }.also { resetRunnable = it }, 2_600)
     }
 
@@ -849,7 +970,10 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         }
         resetRunnable?.let { main.removeCallbacks(it) }
         resetRunnable = Runnable {
-            if (id == sessionId && voice.state == VoicePanel.State.INSERTED) { voice.state = VoicePanel.State.IDLE; voice.insertedIn = "" }
+            if (id == sessionId) {
+                if (voice.state == VoicePanel.State.INSERTED) { voice.state = VoicePanel.State.IDLE; voice.insertedIn = "" }
+                if (returnToKeys) showKeys()
+            }
         }.also { main.postDelayed(it, 1_100) }
     }
 
@@ -922,6 +1046,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     override fun onDestroy() {
         cancelVoice()
+        clipboardManager?.removePrimaryClipChangedListener(clipListener)
+        clips.onChange = null
         prefs.sp.unregisterOnSharedPreferenceChangeListener(themeListener)
         suggest.close()
         glideExec.shutdownNow()

@@ -85,9 +85,9 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("dsp", true)
         set(v) = sp.edit().putBoolean("dsp", v).apply()
 
-    /** Tap mic -> start recording right away (hands-free latch) instead of waiting for a hold. */
+    /** Tap mic -> start recording right away (hands-free latch) instead of waiting for a hold. On unless turned off. */
     var autoStartVoice: Boolean
-        get() = sp.getBoolean("autostart_voice", false)
+        get() = sp.getBoolean("autostart_voice", true)
         set(v) = sp.edit().putBoolean("autostart_voice", v).apply()
 
     /** End hands-free dictation by itself once the speaker has been silent for 3 seconds. */
@@ -125,6 +125,24 @@ class Prefs(ctx: Context) {
     var contextFix: Boolean
         get() = sp.getBoolean("context_fix", true)
         set(v) = sp.edit().putBoolean("context_fix", v).apply()
+
+    /** True once the user has chosen [autoStartVoice] either way. */
+    val autoStartVoiceChosen: Boolean get() = sp.contains("autostart_voice")
+
+    /** Keep copied text and images for an hour. Off (the default) means the clipboard is never read. */
+    var clipboard: Boolean
+        get() = sp.getBoolean("clipboard", false)
+        set(v) = sp.edit().putBoolean("clipboard", v).apply()
+
+    /** Offer a fresh copy above the keys. Only matters while [clipboard] is on. */
+    var clipSuggest: Boolean
+        get() = sp.getBoolean("clip_suggest", true)
+        set(v) = sp.edit().putBoolean("clip_suggest", v).apply()
+
+    /** Copy time of the last system clip looked at, so each copy is saved (or skipped) once. */
+    var clipSeen: Long
+        get() = sp.getLong("clip_seen", 0L)
+        set(v) = sp.edit().putLong("clip_seen", v).apply()
 
     var recentEmoji: String
         get() = sp.getString("recent_emoji", "😂 ❤️ 👍 🙏 😊 🔥 😍 🎉") ?: ""

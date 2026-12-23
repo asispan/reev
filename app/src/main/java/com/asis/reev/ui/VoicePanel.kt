@@ -46,7 +46,8 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     var engineLabel = ""
         set(v) { field = v; invalidate(); a11y.invalidateRoot() }
     var state = State.IDLE
-        set(v) { if (field != v) a11y.invalidateRoot(); field = v; updateAnim(); invalidate() }
+        set(v) { if (field != v) a11y.invalidateRoot(); field = v; updateAnim(); invalidate(); onState?.invoke(v) }
+    var onState: ((State) -> Unit)? = null
     /** Where the last transcript went, for the INSERTED label ("Whatsapp"). */
     var insertedIn: String = ""
         set(v) { field = v; invalidate() }

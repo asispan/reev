@@ -72,7 +72,7 @@ On-device NVIDIA Parakeet, or ElevenLabs, Cartesia, Smallest AI and Sarvam over 
 <td valign="top">
 
 **⌨️ A real keyboard, too**<br>
-Glide typing, next-word predictions, context-aware suggestions (we'll vs well), optional Hinglish, long-press accents and digits, cursor swipe on the space bar, and 1,923 emoji.
+Glide typing, next-word predictions, context-aware suggestions (we'll vs well), optional Hinglish, long-press accents and digits, cursor swipe on the space bar, and 1,923 emoji. An optional clipboard (off by default) keeps copied text and images on the phone for an hour, or until you delete them if pinned.
 
 </td>
 </tr>

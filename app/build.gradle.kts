@@ -11,8 +11,8 @@ android {
         applicationId = "com.asis.reev"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.3.4"
+        versionCode = 9
+        versionName = "0.3.5"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // Dependency-free on-device accessibility check; see app/src/androidTest.
         testInstrumentationRunner = "com.asis.reev.A11yProbe"

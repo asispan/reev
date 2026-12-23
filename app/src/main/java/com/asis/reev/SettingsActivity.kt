@@ -254,6 +254,7 @@ class SettingsActivity : Activity() {
         toggle(typ, "Double-space for period", prefs.doubleSpacePeriod) { prefs.doubleSpacePeriod = it }
         toggle(typ, "Remove filler words (um, uh) from dictation", prefs.removeFillers) { prefs.removeFillers = it }
         toggle(typ, "Mic button starts listening immediately", prefs.autoStartVoice) { prefs.autoStartVoice = it }
+        toggle(typ, "Hands-free dictation stops after 3 seconds of silence", prefs.autoStopSilence) { prefs.autoStopSilence = it }
         toggle(typ, "Add a space when dictating mid-sentence", prefs.smartSpacing) { prefs.smartSpacing = it }
         toggle(typ, "Keep a dictation history", prefs.historyEnabled) { prefs.historyEnabled = it }
         typ.addView(button("Open history") { startActivity(Intent(this, HistoryActivity::class.java)) }, spaced())

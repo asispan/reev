@@ -16,6 +16,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import com.asis.reev.audio.MicRecorder
+import com.asis.reev.audio.SpeechWatcher
 import com.asis.reev.stt.DictationLimits
 import com.asis.reev.stt.Engines
 import com.asis.reev.stt.FinalOnce
@@ -661,7 +662,9 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         outcome = once
         session = s
         peakLevel = 0f
-        val rec = MicRecorder(onChunk = { s.feed(it) }, onLevel = { lv -> if (lv > peakLevel) peakLevel = lv; main.post { voice.pushLevel(lv) } },
+        voice.stopsOnSilence = prefs.autoStopSilence
+        val watcher = if (prefs.autoStopSilence) SpeechWatcher(this) { main.post { onSpeakerSilent(id) } } else null
+        val rec = MicRecorder(onChunk = { s.feed(it); watcher?.feed(it) }, onLevel = { lv -> if (lv > peakLevel) peakLevel = lv; main.post { voice.pushLevel(lv) } },
             onError = { main.post { if (id == sessionId) { cancelVoice(); failSession(sessionId, "Microphone stopped unexpectedly") } } })
         if (!rec.start()) {
             s.cancel(); session = null
@@ -678,6 +681,11 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
                 say("5-minute limit reached. Transcribing…")
             }
         }.also { main.postDelayed(it, DictationLimits.MAX_RECORDING_MS) }
+    }
+
+    /** Only hands-free dictation ends on silence: while the button is held, letting go ends it. */
+    private fun onSpeakerSilent(id: Int) {
+        if (id == sessionId && recorder != null && voice.state == VoicePanel.State.LATCHED) onTalkStop()
     }
 
     override fun onTalkStop() {

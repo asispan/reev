@@ -63,6 +63,9 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     var hintAlert = false
         set(v) { if (field != v) { field = v; invalidate() } }
 
+    /** Hands-free dictation ends by itself when the speaker pauses; only changes the hint. */
+    var stopsOnSilence = false
+
     /** False when no dictation engine is ready: the talk button is drawn dimmed. A press still reaches the listener, which explains why. */
     var talkEnabled = true
         set(v) { if (field != v) { field = v; invalidate(); a11y.invalidateRoot() } }
@@ -191,7 +194,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
         val h = hint ?: when (state) {
             State.IDLE -> (if (modeLabel.isNotEmpty()) "$modeLabel  ·  " else "") + "Hold to talk  ·  tap to lock"
             State.RECORDING -> "Listening… release to insert"
-            State.LATCHED -> "Listening… tap to insert"
+            State.LATCHED -> if (stopsOnSilence) "Listening… pause or tap to insert" else "Listening… tap to insert"
             State.TRANSCRIBING -> "Transcribing…"
             State.INSERTED -> if (insertedIn.isNotEmpty()) "Inserted in $insertedIn" else "Inserted"
             State.ERROR -> hint ?: "Didn't catch that"

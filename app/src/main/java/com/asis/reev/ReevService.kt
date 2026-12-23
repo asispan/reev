@@ -230,6 +230,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
             if (keyboard.shift == ShiftState.LOCKED) keyboard.shift = ShiftState.OFF
             showKeys()
         }
+        if (!restarting) topBar.suggestions = emptyList()   // they belong to the previous text box
         lastCorrection = null; autoSpaced = false
         if (this::voice.isInitialized) voice.modeLabel = modeStore.resolve(info.packageName, prefs.modeOverride).takeIf { !it.fallback }?.name.orEmpty()
         clearGlide()
@@ -359,7 +360,9 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
      */
     private val suggestExec = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var suggestGen = 0
-    private var shiftGen = 0
+    @Volatile private var shiftGen = 0
+    /** The word before the cursor that the suggestions on screen were made for. */
+    private var suggestedFor = ""
 
     private fun updateSuggestions() {
         val gen = ++suggestGen
@@ -373,7 +376,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
             val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
             if (gen != suggestGen) return@execute
             val r = suggestionsFor(before, gw, alts)
-            main.post { if (gen == suggestGen && !topBar.voiceMode) topBar.suggestions = r }
+            val word = wordAtEnd(before.takeLast(48))
+            main.post { if (gen == suggestGen && !topBar.voiceMode) { suggestedFor = word; topBar.suggestions = r } }
         }
     }
 
@@ -396,6 +400,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         val autoCap = prefs.autoCap && type != 0
         val gen = ++shiftGen; val was = keyboard.shift
         suggestExec.execute {
+            if (gen != shiftGen) return@execute
             val caps = autoCap && ic.getCursorCapsMode(type) != 0
             main.post { if (gen == shiftGen && keyboard.shift == was) keyboard.shift = if (caps) ShiftState.ON else ShiftState.OFF }
         }
@@ -596,6 +601,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         autoSpaced = false; lastCorrection = null
         if (keyboard.shift == ShiftState.ON) keyboard.shift = ShiftState.OFF
         suggestGen++   // drop any ranking still running for the text before this word
+        suggestedFor = word
         topBar.suggestions = shown
         updateShift()
     }
@@ -756,6 +762,9 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
             updateShift(); updateSuggestions()
             return
         }
+        // The cursor has moved to another word since these were shown: don't overwrite it, refresh instead.
+        val sameWord = w == suggestedFor || (w.isNotEmpty() && suggestedFor.isNotEmpty() && (w.startsWith(suggestedFor) || suggestedFor.startsWith(w)))
+        if (!sameWord) { updateSuggestions(); return }
         ic.beginBatchEdit()
         if (w.isNotEmpty()) ic.deleteSurroundingText(w.length, 0)
         ic.commitText("$word ", 1)

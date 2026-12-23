@@ -1,10 +1,15 @@
 package com.asis.reev.ui
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
@@ -13,6 +18,7 @@ import android.text.TextUtils
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 
 /**
  * The strip above the keys.
@@ -217,24 +223,54 @@ class TopBar(ctx: Context, private val pal: Palette) : View(ctx) {
         if (pressedZone == Z_BACK || pressedZone == Z_STOP) c.drawCircle(width - iconW / 2, height / 2f, h * 0.46f, pressPaint)
         if (listening) drawMic(c, width - iconW / 2, height / 2f)
         else Icons.keyboard(c, width - iconW / 2, height / 2f, h * 0.55f, stroke)
-        val avail = (right - pad * 1.5f).toInt().coerceAtLeast(10)
         val text = transcript.ifEmpty { status }
-        tPaint.color = if (transcript.isEmpty()) pal.subText else if (transcriptPending) pal.text else pal.text
+        tPaint.color = if (transcript.isEmpty()) pal.subText else pal.text
         tPaint.alpha = if (transcriptPending && transcript.isNotEmpty()) 200 else 255
-        // Show the tail of long transcripts (most recent words), max 2 lines.
-        val sl = StaticLayout.Builder.obtain(text, 0, text.length, tPaint, avail)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(50).build()
-        val lines = sl.lineCount
-        c.save()
-        c.clipRect(0f, 0f, right, height.toFloat())
-        val lineH = sl.height.toFloat() / lines
-        val shown = minOf(lines, 2)
-        val firstLine = lines - shown
-        val y0 = (height - lineH * shown) / 2f - sl.getLineTop(firstLine)
-        c.translate(pad, y0)
-        sl.draw(c)
+        val sl = layoutFor(text, (right - pad * 1.5f).toInt().coerceAtLeast(10))
+        val lineH = sl.height.toFloat() / sl.lineCount
+        // Up to two lines sit in the middle. Longer text keeps its newest line at the bottom and rolls up, fading out at the top.
+        val target = if (sl.lineCount <= 2) (height - sl.height) / 2f else height - context.dp(5f) - sl.height
+        scrollTo(target, animate = transcript.isNotEmpty())
+        val fade = ((context.dp(5f) - textY) / lineH).coerceIn(0f, 1f)
+        if (fade == 0f) {
+            c.save(); c.clipRect(0f, 0f, right, height.toFloat()); c.translate(pad, textY); sl.draw(c); c.restore()
+            return
+        }
+        c.saveLayer(0f, 0f, right, height.toFloat(), null)
+        c.save(); c.translate(pad, textY); sl.draw(c); c.restore()
+        val clear = ((1f - fade) * 255).toInt()
+        val mid = (clear + 255) * 2 / 5
+        fadePaint.shader = LinearGradient(0f, 0f, 0f, height - context.dp(5f) - lineH, intArrayOf(clear shl 24, maxOf(clear, mid) shl 24, 0xFF shl 24), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, right, height.toFloat(), fadePaint)
         c.restore()
     }
+
+    /** Masks the transcript: opaque keeps it, transparent hides it. */
+    private val fadePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    private var textLayout: StaticLayout? = null
+    private var textY = Float.NaN
+    private var targetY = Float.NaN
+    private var roll: ValueAnimator? = null
+
+    private fun layoutFor(text: String, w: Int): StaticLayout {
+        textLayout?.let { if (it.width == w && it.text.toString() == text) return it }
+        return StaticLayout.Builder.obtain(text, 0, text.length, tPaint, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).build().also { textLayout = it }
+    }
+
+    /** Rolls the transcript to [y] when a line is added; jumps when a new text starts. */
+    private fun scrollTo(y: Float, animate: Boolean) {
+        if (y == targetY) return
+        roll?.cancel(); roll = null
+        targetY = y
+        if (!animate || textY.isNaN()) { textY = y; return }
+        roll = ValueAnimator.ofFloat(textY, y).apply {
+            duration = 180; interpolator = DecelerateInterpolator()
+            addUpdateListener { textY = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); roll?.cancel(); roll = null; textY = Float.NaN; targetY = Float.NaN }
 
     private fun zoneAt(x: Float): Int {
         if (voiceMode) return if (x > width - iconW) corner() else -10

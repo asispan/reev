@@ -192,12 +192,6 @@ object Icons {
         c.drawPath(path, p)
     }
 
-    fun chevronDown(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
-        val w = s * 0.3f
-        path.reset(); path.moveTo(cx - w, cy - w * 0.4f); path.lineTo(cx, cy + w * 0.5f); path.lineTo(cx + w, cy - w * 0.4f)
-        c.drawPath(path, p)
-    }
-
     fun close(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
         val d = s * 0.25f
         c.drawLine(cx - d, cy - d, cx + d, cy + d, p); c.drawLine(cx - d, cy + d, cx + d, cy - d, p)

@@ -190,7 +190,6 @@ class SettingsActivity : Activity() {
         segCloud.setOnClickListener { prefs.cloudEngine.let { prefs.engine = it; Engines.warm(this, it) }; showMode() }
         showMode()
         eng.addView(seg); eng.addView(providers); eng.addView(modeNote)
-        eng.addView(text("Tip: tap the engine chip in the voice panel to switch on the fly.", 12.5f, sub).also { it.setPadding(0, dpi(4), 0, 0) })
 
         // ---- local model
         val loc = section("On-device model (NVIDIA Parakeet)")
@@ -208,7 +207,7 @@ class SettingsActivity : Activity() {
         // ---- modes
         val md = section("Dictation modes")
         md.addView(text("A mode decides how a transcript is shaped and delivered. It picks itself by app; " +
-            "long-press the engine chip in the voice panel to cycle modes by hand.", 13f, sub))
+            "touch and hold the settings icon in the voice panel to cycle modes by hand.", 13f, sub))
         modes.all().forEach { m ->
             md.addView(modeRow(m))
         }

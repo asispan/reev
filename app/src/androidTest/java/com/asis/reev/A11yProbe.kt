@@ -140,12 +140,11 @@ class A11yProbe : Instrumentation() {
 
         // 6. Voice panel: the talk button must toggle, because hold-to-talk can't work under a screen reader.
         click("Voice typing")
-        if (waitFor("voice panel") { key("Start dictation") != null || key("Stop and insert") != null }) {
+        if (waitFor("voice panel") { names().any { it.startsWith("Start dictation") } || key("Stop and insert") != null }) {   // "…, not set up yet" without an engine
             if (key("Stop and insert") != null) click("Cancel dictation")   // auto-start was on
-            for (n in listOf("Back to keyboard", "Space", "Delete", "Enter")) check("voice panel has '$n'", key(n) != null)
-            val engine = names().firstOrNull { it.startsWith("Speech engine") } ?: ""
-            check("engine chip named", engine.isNotEmpty(), engine)
-            if (engine.endsWith(Engine.LOCAL.short) && key("Start dictation") != null) {
+            for (n in listOf("Back to keyboard", "Reev settings", "Space", "Delete", "Enter")) check("voice panel has '$n'", key(n) != null)
+            val engine = Prefs(targetContext).engine
+            if (engine == Engine.LOCAL && key("Start dictation") != null) {
                 click("Start dictation")
                 val started = key("Stop and insert") != null
                 check("one activation starts and locks dictation", started, names().joinToString())

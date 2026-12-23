@@ -167,7 +167,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         val h = prefs.haptics
         keyboard.hapticsOn = h; topBar.hapticsOn = h; voice.hapticsOn = h; emoji?.hapticsOn = h; clipPanel?.hapticsOn = h
         keyboard.glideEnabled = prefs.glideTyping
-        voice.engineLabel = prefs.engine.short
         applyHinglish()
     }
 
@@ -295,7 +294,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         val explore = getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         topBar.transcript = ""; topBar.status = if (explore) "Activate Start dictation, then speak" else "Hold the mic and speak"
         voice.state = VoicePanel.State.IDLE
-        voice.engineLabel = prefs.engine.short
         val reason = Engines.create(this, prefs.engine).notReadyReason()
         voice.hint = reason?.let { setupPill() }
         voice.hintTappable = reason != null          // tap the hint to open Reev settings
@@ -1055,30 +1053,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         prefs.modeOverride = if (next.fallback) null else next.id
         voice.modeLabel = if (next.fallback) "" else next.name
         say("Mode, ${next.name}")
-        voice.hint = null
-    }
-
-    override fun onEngineTap() {
-        val all = Engine.entries
-        val cur = prefs.engine
-        var next = cur
-        for (i in 1..all.size) {
-            val cand = all[(all.indexOf(cur) + i) % all.size]
-            if (Engines.create(this, cand).notReadyReason() == null) { next = cand; break }
-        }
-        if (next == cur) {
-            // No engine ready at all: keep the setup pill (and its highlight) that the status line points at.
-            val alert = voice.hintAlert
-            voice.hint = if (voice.talkEnabled) "Add API keys / download the model in Reev settings" else setupPill()
-            voice.hintTappable = true; voice.hintAlert = alert
-        } else {
-            prefs.engine = next
-            voice.engineLabel = next.short
-            if (!voice.talkEnabled) { voice.talkEnabled = true; topBar.transcript = ""; topBar.status = "Hold the mic and speak" }
-            say("Speech engine, ${next.short}")
-            voice.hint = null
-            Engines.warm(this, next)
-        }
+        if (voice.talkEnabled) voice.hint = null   // otherwise it is the setup pill
     }
 
     /**

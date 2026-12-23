@@ -78,6 +78,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     private var noLearn = false
     /** Password, PIN or incognito field: no dictation, no suggestions, no learning. */
     private var sensitive = false
+    /** The focused field is private; kept current while the keyboard is hidden, unlike [sensitive]. */
+    private var privateField = false
     /** Bumped on every new editor: async results (glide) from a previous field are dropped. */
     private var inputGen = 0
     private var lastSpaceAt = 0L
@@ -177,6 +179,24 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         if (on != hinglishApplied) { hinglishApplied = on; glideDecoder = null }   // the decoder caches the glide vocabulary
     }
 
+    /** Runs on every focus change, also while the keyboard is hidden, when [sensitive] is out of date. */
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        privateField = info != null && isPrivate(info)
+        clips.all()   // timers pause while the phone sleeps, so drop expired clips here too
+    }
+
+    /** Password, PIN and incognito fields. */
+    private fun isPrivate(info: EditorInfo): Boolean {
+        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+        return when (info.inputType and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+            InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else -> false
+        } || (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+    }
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         // Theme toggled in settings (or system dark mode flipped): rebuild the views.
@@ -191,9 +211,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
             (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0
         inputGen++
-        val numericPassword = cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
         val incognito = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
-        sensitive = isPassword || numericPassword || incognito
+        sensitive = isPrivate(info)
         if (sensitive) noSuggest = true
         // Incognito / sensitive fields: never learn words from them.
         noLearn = noSuggest || incognito
@@ -556,14 +575,14 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     /** Clips are hidden on the lock screen, where anyone can open a keyboard by replying to a notification. */
     private fun deviceLocked() = getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
-    private fun captureClip() = clips.capture(sensitive) { c ->
+    private fun captureClip() = clips.capture(privateField) { c ->
         chip = c.takeIf { prefs.clipSuggest }
         if (root != null) updateSuggestions()
     }
 
     private fun clipChips(): List<String> {
         val c = chip
-        chipTexts = if (c == null || sensitive || !prefs.clipboard || deviceLocked() ||
+        chipTexts = if (c == null || sensitive || !prefs.clipboard || !prefs.clipSuggest || deviceLocked() ||
             System.currentTimeMillis() - c.time > CHIP_MS) emptyList()
         else if (c.image != null) listOf("Image") else listOf(c.text) + ClipText.parts(c.text)
         return chipTexts

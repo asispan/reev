@@ -32,6 +32,8 @@ class ClipStore private constructor(private val ctx: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var clips: List<Clip> = emptyList()
     private var loaded = false
+    /** Goes up when the list is cleared or saving is turned off, so an image still being copied is dropped. */
+    private var imageJobs = 0
     private val waiting = ArrayList<() -> Unit>()
     private val purge = Runnable { all(); onChange?.invoke() }
 
@@ -47,7 +49,7 @@ class ClipStore private constructor(private val ctx: Context) {
             val saved = read()
             main.post {
                 clips = saved; loaded = true
-                all()
+                all(); schedulePurge()
                 val keep = clips.flatMap { listOf(it.image, it.image?.let(::thumbName)) }.toSet()
                 io.execute { dir.listFiles()?.forEach { if (it.name !in keep) it.delete() } }
                 waiting.toList().also { waiting.clear() }.forEach { it() }
@@ -60,14 +62,19 @@ class ClipStore private constructor(private val ctx: Context) {
     fun all(): List<Clip> {
         val now = System.currentTimeMillis()
         if (clips.any { Clips.expired(it, now) }) set(Clips.live(clips, now), notify = false)
-        main.removeCallbacks(purge)
-        clips.filter { !it.pinned }.minOfOrNull { it.time }?.let { main.postDelayed(purge, (it + Clips.TTL_MS - now).coerceIn(0L, Clips.TTL_MS) + 500) }
         return clips
+    }
+
+    /** Wakes up when the oldest unpinned clip expires, whether or not anything is showing the list. */
+    private fun schedulePurge() {
+        main.removeCallbacks(purge)
+        val oldest = clips.filter { !it.pinned }.minOfOrNull { it.time } ?: return
+        main.postDelayed(purge, (oldest + Clips.TTL_MS - System.currentTimeMillis()).coerceIn(0L, Clips.TTL_MS) + 500)
     }
 
     fun pin(ids: Set<Long>, pinned: Boolean) = set(Clips.pin(clips, ids, pinned, System.currentTimeMillis()))
     fun delete(ids: Set<Long>) = set(Clips.delete(clips, ids))
-    fun clear() = load { set(emptyList()) }
+    fun clear() { imageJobs++; load { set(emptyList()) } }
 
     fun imageFile(c: Clip) = File(dir, c.image!!)
     fun thumbnail(c: Clip): Bitmap? = BitmapFactory.decodeFile(File(dir, thumbName(c.image!!)).path)
@@ -77,6 +84,7 @@ class ClipStore private constructor(private val ctx: Context) {
         if (on && !prefs.clipboard) prefs.clipSeen = runCatching {
             ctx.getSystemService(ClipboardManager::class.java)?.primaryClipDescription?.timestamp
         }.getOrNull() ?: 0L
+        if (!on) imageJobs++
         prefs.clipboard = on
     }
 
@@ -114,10 +122,15 @@ class ClipStore private constructor(private val ctx: Context) {
         clips.firstOrNull { it.id == c.id }?.let(added)
     }
 
-    private fun captureImage(uri: Uri, desc: ClipDescription, id: Long, time: Long, added: (Clip) -> Unit) = io.execute {
+    private fun captureImage(uri: Uri, desc: ClipDescription, id: Long, time: Long, added: (Clip) -> Unit) {
+        val job = imageJobs
+        io.execute { saveImage(uri, desc, id, time, job, added) }
+    }
+
+    private fun saveImage(uri: Uri, desc: ClipDescription, id: Long, time: Long, job: Int, added: (Clip) -> Unit) {
         val mime = runCatching { ctx.contentResolver.getType(uri) }.getOrNull()
-            ?: (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }.firstOrNull { it.startsWith("image/") } ?: return@execute
-        if (!mime.startsWith("image/")) return@execute
+            ?: (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }.firstOrNull { it.startsWith("image/") } ?: return
+        if (!mime.startsWith("image/")) return
         val name = "$id." + (MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img")
         val out = File(dir, name)
         val ok = runCatching {
@@ -132,13 +145,15 @@ class ClipStore private constructor(private val ctx: Context) {
             val o = BitmapFactory.Options().apply { inSampleSize = 1; while (maxOf(b.outWidth, b.outHeight) / (inSampleSize * 2) >= 400) inSampleSize *= 2 }
             File(dir, thumbName(name)).outputStream().use { BitmapFactory.decodeFile(out.path, o)!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }.isSuccess
-        if (!ok) { out.delete(); File(dir, thumbName(name)).delete(); return@execute }
-        main.post { add(Clip(id, time, "", name, mime), added) }
+        fun discard() { out.delete(); File(dir, thumbName(name)).delete() }
+        if (!ok) { discard(); return }
+        main.post { if (job == imageJobs) add(Clip(id, time, "", name, mime), added) else io.execute { discard() } }
     }
 
     private fun set(next: List<Clip>, notify: Boolean = true) {
         val gone = clips.mapNotNull { it.image } - next.mapNotNull { it.image }.toSet()
         clips = next
+        schedulePurge()
         io.execute {
             gone.forEach { File(dir, it).delete(); File(dir, thumbName(it)).delete() }
             write(next)

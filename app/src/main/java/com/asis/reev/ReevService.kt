@@ -255,8 +255,11 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         super.onUpdateSelection(oss, ose, nss, nse, cs, ce)
         if (root == null) return
         if (glideWord != null && wordBeforeCursor() != glideWord) clearGlide()
-        updateShift(); updateSuggestions()
+        // Fast typing queues several of these; only the last one matters.
+        main.removeCallbacks(refresh); main.post(refresh)
     }
+
+    private val refresh = Runnable { if (root != null) { updateShiftSoon(); updateSuggestions() } }
 
     override fun onEvaluateFullscreenMode() = false
 
@@ -308,27 +311,33 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     }
 
     // ---------------- editing helpers ----------------
-    private fun wordBeforeCursor(): String {
-        val before = currentInputConnection?.getTextBeforeCursor(48, 0)?.toString() ?: return ""
+    private fun isWordChar(c: Char) = c.isLetterOrDigit() || c == '\'' || c == '\u2019'
+
+    private fun wordAtEnd(before: String): String {
         var i = before.length
-        while (i > 0 && (before[i - 1].isLetterOrDigit() || before[i - 1] == '\'' || before[i - 1] == '\u2019')) i--
+        while (i > 0 && isWordChar(before[i - 1])) i--
         return before.substring(i)
     }
+
+    private fun wordBeforeCursor(): String =
+        wordAtEnd(currentInputConnection?.getTextBeforeCursor(48, 0)?.toString().orEmpty())
 
     /**
      * The word before the current one (skipping [curLen] chars of the word being typed), or null at a
      * sentence start. [singleSpace] is true when exactly one space separates them (safe to rewrite).
      */
-    private fun prevWord(curLen: Int): Pair<String?, Boolean> {
-        val before = currentInputConnection?.getTextBeforeCursor(64, 0)?.toString() ?: return null to false
+    private fun prevWord(curLen: Int): Pair<String?, Boolean> =
+        prevWordIn(currentInputConnection?.getTextBeforeCursor(64, 0)?.toString().orEmpty(), curLen)
+
+    private fun prevWordIn(before: String, curLen: Int): Pair<String?, Boolean> {
         val end = before.length - curLen
         if (end <= 0) return null to false
         var j = end
         while (j > 0 && before[j - 1] == ' ') j--
         val gap = before.substring(j, end)
-        if (j == 0 || !(before[j - 1].isLetterOrDigit() || before[j - 1] == '\'' || before[j - 1] == '\u2019')) return null to false
+        if (j == 0 || !isWordChar(before[j - 1])) return null to false
         var k = j
-        while (k > 0 && (before[k - 1].isLetterOrDigit() || before[k - 1] == '\'' || before[k - 1] == '\u2019')) k--
+        while (k > 0 && isWordChar(before[k - 1])) k--
         return before.substring(k, j) to (gap == " ")
     }
 
@@ -336,6 +345,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     private fun updateShift() {
         if (!this::keyboard.isInitialized) return
+        shiftGen++
         if (keyboard.shift == ShiftState.LOCKED) return
         val ic = currentInputConnection ?: return
         val ei = currentInputEditorInfo ?: return
@@ -343,20 +353,51 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         keyboard.shift = if (caps) ShiftState.ON else ShiftState.OFF
     }
 
+    /**
+     * Reading the app's text waits for that app to answer, and ranking takes time, so both happen here and never
+     * hold up a key press. A newer request replaces an older one.
+     */
+    private val suggestExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var suggestGen = 0
+    private var shiftGen = 0
+
     private fun updateSuggestions() {
+        val gen = ++suggestGen
         if (!this::topBar.isInitialized || topBar.voiceMode) return
         topBar.clips = clipChips()
-        if (noSuggest) { topBar.suggestions = emptyList(); return }
-        val w = wordBeforeCursor()
-        val gw = glideWord
-        if (gw != null && glideAlts.isNotEmpty() && w == gw) { topBar.suggestions = glideAlts; return }
+        val ic = currentInputConnection
+        if (noSuggest || ic == null) { topBar.suggestions = emptyList(); return }
+        val gw = glideWord; val alts = glideAlts
+        suggestExec.execute {
+            if (gen != suggestGen) return@execute
+            val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: ""
+            if (gen != suggestGen) return@execute
+            val r = suggestionsFor(before, gw, alts)
+            main.post { if (gen == suggestGen && !topBar.voiceMode) topBar.suggestions = r }
+        }
+    }
+
+    private fun suggestionsFor(before: String, gw: String?, alts: List<String>): List<String> {
+        val w = wordAtEnd(before.takeLast(48))
+        if (gw != null && alts.isNotEmpty() && w == gw) return alts
         // Digits, or a lone accented letter the English dictionary can only echo back: nothing useful to suggest.
-        if (w.any { it.isDigit() } || (w.length == 1 && w[0].code > 0x7F)) { topBar.suggestions = emptyList(); return }
-        val prev = prevWord(w.length).first
-        topBar.suggestions = if (w.isNotEmpty()) suggest.suggest(w, prev) else {
-            // next-word prediction right after a space
-            val last = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString() ?: ""
-            if (last == " " && prev != null) suggest.nextWords(prev) else emptyList()
+        if (w.any { it.isDigit() } || (w.length == 1 && w[0].code > 0x7F)) return emptyList()
+        val prev = prevWordIn(before, w.length).first
+        if (w.isNotEmpty()) return suggest.suggest(w, prev)
+        // next-word prediction right after a space
+        return if (before.endsWith(" ") && prev != null) suggest.nextWords(prev) else emptyList()
+    }
+
+    /** Like [updateShift], without waiting for the app. Dropped if a key or Shift was tapped in the meantime. */
+    private fun updateShiftSoon() {
+        if (keyboard.shift == ShiftState.LOCKED) return
+        val ic = currentInputConnection ?: return
+        val type = currentInputEditorInfo?.inputType ?: return
+        val autoCap = prefs.autoCap && type != 0
+        val gen = ++shiftGen; val was = keyboard.shift
+        suggestExec.execute {
+            val caps = autoCap && ic.getCursorCapsMode(type) != 0
+            main.post { if (gen == shiftGen && keyboard.shift == was) keyboard.shift = if (caps) ShiftState.ON else ShiftState.OFF }
         }
     }
 
@@ -483,6 +524,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     override fun onEmoji() = showEmoji()
 
     override fun onShift() {
+        shiftGen++
         val dbl = keyboard.shiftTappedAt(System.currentTimeMillis())
         keyboard.shift = when {
             dbl -> ShiftState.LOCKED
@@ -553,6 +595,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         glideWord = word; glideAlts = shown; afterGlide = true
         autoSpaced = false; lastCorrection = null
         if (keyboard.shift == ShiftState.ON) keyboard.shift = ShiftState.OFF
+        suggestGen++   // drop any ranking still running for the text before this word
         topBar.suggestions = shown
         updateShift()
     }
@@ -1070,6 +1113,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         prefs.sp.unregisterOnSharedPreferenceChangeListener(themeListener)
         suggest.close()
         glideExec.shutdownNow()
+        main.removeCallbacks(refresh)
+        suggestGen++; shiftGen++; suggestExec.shutdownNow()
         transformExec.shutdownNow()
         super.onDestroy()
     }

@@ -129,12 +129,24 @@ class Lexicon(
         return 0
     }
 
+    /** Word-pair counts after one previous word. Common words have thousands, so ranking must not search the list per candidate. */
+    private class Row(val prev: Int, val counts: HashMap<Int, Int>)
+    @Volatile private var lastRow: Row? = null
+
+    private fun row(x: Int): HashMap<Int, Int> {
+        lastRow?.let { if (it.prev == x) return it.counts }
+        val m = HashMap<Int, Int>()
+        if (x + 1 < biOff.size) for (j in biOff[x] until biOff[x + 1]) m.putIfAbsent(biNext[j], cnt(j))
+        lastRow = Row(x, m)
+        return m
+    }
+
     /** Interpolated log-probability of [w] after [prev] (word-pair evidence backed off to frequency). */
     fun logP(prev: String?, w: String): Double {
         val pu = (unigram(w) + 1.0) / totalUni
         val x = prev?.let { ids[it] }
         if (x == null || biTotal[x] == 0L) return ln(pu)
-        val pb = bigram(prev, w) / biTotal[x].toDouble()
+        val pb = (ids[w]?.let { row(x)[it] } ?: 0) / biTotal[x].toDouble()
         return ln(0.65 * pb + 0.35 * pu)
     }
 
@@ -164,7 +176,8 @@ class Lexicon(
         val pre = ArrayList<String>()
         while (i < b && pre.size < 4000) { val id = sortedIds[i]; if (allowed(id)) pre += sorted[i]; i++ }
         learned.keys.filter { it.startsWith(low) && offerable(it) }.forEach { pre += it }
-        pre.sortedByDescending { logP(p, it) }.take(4).forEach { cands += it }
+        // Score each word once: a sort that scores inside the comparison does it tens of thousands of times.
+        pre.map { it to logP(p, it) }.sortedByDescending { it.second }.take(4).forEach { cands += it.first }
         // apostrophe forms of what was typed: well -> we'll, its -> it's
         val cons = contractions[low.replace("'", "")].orEmpty()
         cons.forEach { cands += it.form }

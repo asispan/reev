@@ -139,7 +139,7 @@ Real-mic check (audio played from a speaker into the phone's mic): Parakeet Ultr
 <br>
 
 ```bash
-# JDK 21 · Android SDK 36 · AGP 8.13 · Gradle 9
+# JDK 21 · Android SDK 36 · AGP 9.5 · Gradle 9.9
 ./tools/fetch_deps.sh        # one-time: sherpa-onnx AAR → app/libs (pinned + SHA-256 checked)
 ./gradlew assembleDebug      # or: ./tools/deploy.sh to build + install over USB
 

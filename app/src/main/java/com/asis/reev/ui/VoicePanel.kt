@@ -15,7 +15,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.hypot
-import kotlin.math.max
 import kotlin.math.sin
 
 /** Dictation panel: one big push-to-talk button (hold to talk, tap to lock). */
@@ -27,10 +26,10 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
         fun onTalkStart()
         fun onTalkStop()
         fun onTalkCancel()
-        fun onEngineTap()
+        fun onSettings()
         /** The hint is a call to action (dictation engine not ready) and was tapped. */
         fun onHintTap() {}
-        /** Long-press on the engine chip: cycle the dictation mode. */
+        /** Long-press on the settings icon: cycle the dictation mode. */
         fun onModeTap()
         fun onDelete()
         fun onEnter()
@@ -43,10 +42,9 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     var modeLabel = ""
         set(v) { if (field != v) { field = v; invalidate(); a11y.invalidateRoot() } }
 
-    var engineLabel = ""
-        set(v) { field = v; invalidate(); a11y.invalidateRoot() }
     var state = State.IDLE
-        set(v) { if (field != v) a11y.invalidateRoot(); field = v; updateAnim(); invalidate() }
+        set(v) { if (field != v) a11y.invalidateRoot(); field = v; updateAnim(); invalidate(); onState?.invoke(v) }
+    var onState: ((State) -> Unit)? = null
     /** Where the last transcript went, for the INSERTED label ("Whatsapp"). */
     var insertedIn: String = ""
         set(v) { field = v; invalidate() }
@@ -62,6 +60,9 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     /** Keeps the hint pill highlighted after the talk button was pressed with no engine. Any new [hint] resets it. */
     var hintAlert = false
         set(v) { if (field != v) { field = v; invalidate() } }
+
+    /** Hands-free dictation ends by itself when the speaker pauses; only changes the hint. */
+    var stopsOnSilence = false
 
     /** False when no dictation engine is ready: the talk button is drawn dimmed. A press still reaches the listener, which explains why. */
     var talkEnabled = true
@@ -87,10 +88,11 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     private val micStroke = Icons.stroke(Color.WHITE, ctx.dp(3f))
     private val stroke = Icons.stroke(pal.text, ctx.dp(1.8f))
     private val spin = Icons.stroke(Color.WHITE, ctx.dp(3.5f))
-    private val chip = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.special }
     private val keyBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.special }
     private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.keyPressed }
-    private val chipText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.text; textSize = ctx.dp(13f); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+    private val iconFill = Icons.fill(pal.text)
+    private val iconOff = Icons.fill(pal.subText).apply { alpha = 110 }
+    private val enterPressed = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.accent; alpha = 170 }
     private val hintText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.subText; textSize = ctx.dp(12.5f); textAlign = Paint.Align.CENTER }
     private val hintAction = Paint(hintText).apply { color = pal.text; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeWidth = ctx.dp(3f) }
@@ -118,14 +120,14 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     // bottom controls geometry
     private val ctlH get() = context.dp(44f)
     private val ctlY get() = height - context.dp(10f) - ctlH
-    private fun chipRect(): RectF {
-        val w = max(chipText.measureText(engineLabel) + context.dp(58f), context.dp(120f))
-        val maxRight = spaceRect().left - context.dp(8f)
-        return RectF(context.dp(10f), ctlY, minOf(context.dp(10f) + w, maxRight), ctlY + ctlH)
-    }
-    private fun enterRect() = RectF(width - context.dp(10f) - context.dp(64f), ctlY, width - context.dp(10f), ctlY + ctlH)
-    private fun delRect(): RectF { val e = enterRect(); return RectF(e.left - context.dp(8f) - context.dp(64f), ctlY, e.left - context.dp(8f), ctlY + ctlH) }
-    private fun spaceRect(): RectF { val d = delRect(); return RectF(d.left - context.dp(8f) - context.dp(64f), ctlY, d.left - context.dp(8f), ctlY + ctlH) }
+    private fun settingsRect() = RectF(context.dp(10f), ctlY, context.dp(74f), ctlY + ctlH)
+    private fun spaceRect() = RectF(settingsRect().right + context.dp(8f), ctlY, width - context.dp(10f), ctlY + ctlH)
+    /** Enter above Delete at the right edge, in reach of the right thumb and clear of the waveform around the talk button. */
+    private val sideW get() = minOf(context.dp(72f), width / 2f - btnR - context.dp(58f)).coerceAtLeast(context.dp(48f))
+    private fun enterRect() = RectF(width - context.dp(10f) - sideW, context.dp(8f), width - context.dp(10f), context.dp(62f))
+    private fun delRect() = RectF(width - context.dp(10f) - sideW, context.dp(70f), width - context.dp(10f), context.dp(124f))
+    /** Opening Settings closes the keyboard, which would throw away a dictation in progress. */
+    private val settingsEnabled get() = state == State.IDLE || state == State.INSERTED || state == State.ERROR
     private fun cancelCenter() = Pair(cx - btnR - context.dp(56f), cy)
     private val hintY get() = cy + btnR + context.dp(30f)
     private fun hintLabel() = hint.orEmpty() + "  ›"
@@ -191,7 +193,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
         val h = hint ?: when (state) {
             State.IDLE -> (if (modeLabel.isNotEmpty()) "$modeLabel  ·  " else "") + "Hold to talk  ·  tap to lock"
             State.RECORDING -> "Listening… release to insert"
-            State.LATCHED -> "Listening… tap to insert"
+            State.LATCHED -> if (stopsOnSilence) "Listening… pause or tap to insert" else "Listening… tap to insert"
             State.TRANSCRIBING -> "Transcribing…"
             State.INSERTED -> if (insertedIn.isNotEmpty()) "Inserted in $insertedIn" else "Inserted"
             State.ERROR -> hint ?: "Didn't catch that"
@@ -200,19 +202,14 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
             val hr = hintRect()
             val pill = RectF(hr.left, hintY - context.dp(20f), hr.right, hintY + context.dp(11f))
             val flash = hintAlert
-            c.drawRoundRect(pill, pill.height() / 2, pill.height() / 2, if (flash) accent else if (pressed == 7) pressPaint else chip)
+            c.drawRoundRect(pill, pill.height() / 2, pill.height() / 2, if (flash) accent else if (pressed == 7) pressPaint else keyBg)
             hintAction.color = if (flash) pal.accentText else pal.text
             c.drawText(hintLabel(), cx, hintY, hintAction)
         } else c.drawText(h, cx, hintY, hintText)
 
         // controls
-        val cr = chipRect()
-        c.drawRoundRect(cr, ctlH / 2, ctlH / 2, if (pressed == 1) pressPaint else chip)
-        // Status dot: accent when the engine is ready, grey when it still needs setting up.
-        c.drawCircle(cr.left + context.dp(16f), cr.centerY(), context.dp(4f), if (talkEnabled) accent else hintText)
-        val fm = chipText.fontMetrics
-        c.drawText(engineLabel, cr.left + context.dp(28f), cr.centerY() - (fm.ascent + fm.descent) / 2, chipText)
-        Icons.chevronDown(c, cr.right - context.dp(14f), cr.centerY(), context.dp(18f), stroke)
+        val gr = settingsRect(); c.drawRoundRect(gr, context.dp(10f), context.dp(10f), if (pressed == 1 && settingsEnabled) pressPaint else keyBg)
+        Icons.gear(c, gr.centerX(), gr.centerY(), context.dp(24f), if (settingsEnabled) iconFill else iconOff)
 
         val sr = spaceRect(); c.drawRoundRect(sr, context.dp(10f), context.dp(10f), if (pressed == 4) pressPaint else keyBg)
         c.drawLine(sr.centerX() - context.dp(12f), sr.centerY() + context.dp(4f), sr.centerX() + context.dp(12f), sr.centerY() + context.dp(4f), stroke)
@@ -220,7 +217,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
         c.drawLine(sr.centerX() + context.dp(12f), sr.centerY() + context.dp(4f), sr.centerX() + context.dp(12f), sr.centerY() - context.dp(1f), stroke)
         val dr = delRect(); c.drawRoundRect(dr, context.dp(10f), context.dp(10f), if (pressed == 2) pressPaint else keyBg)
         Icons.backspace(c, dr.centerX(), dr.centerY(), context.dp(24f), stroke)
-        val er = enterRect(); c.drawRoundRect(er, context.dp(10f), context.dp(10f), accent)
+        val er = enterRect(); c.drawRoundRect(er, context.dp(10f), context.dp(10f), if (pressed == 3) enterPressed else accent)
         Icons.enter(c, er.centerX(), er.centerY(), context.dp(26f), accentStroke)
     }
 
@@ -245,8 +242,8 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
             val (x, y) = cancelCenter(); val cr = context.dp(26f)
             out += A11yItem(6, "Cancel dictation", RectF(x - cr, y - cr, x + cr, y + cr))
         }
-        hint?.let { out += A11yItem(7, if (hintTappable) "$it. Opens Reev settings" else it, RectF(0f, cy + r, width.toFloat(), ctlY - context.dp(4f)), clickable = hintTappable) }
-        out += A11yItem(1, "Speech engine, $engineLabel" + if (talkEnabled) "" else ", not set up", chipRect())
+        hint?.let { out += A11yItem(7, if (hintTappable) "$it. Opens Reev settings" else it, RectF(0f, hintRect().top, width.toFloat(), ctlY - context.dp(4f)), clickable = hintTappable) }
+        out += A11yItem(1, "Reev settings", settingsRect(), clickable = settingsEnabled)
         out += A11yItem(4, "Space", spaceRect())
         out += A11yItem(2, "Delete", delRect())
         out += A11yItem(3, "Enter", enterRect())
@@ -263,7 +260,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
                     State.TRANSCRIBING -> {}
                 }
             }
-            1 -> { buzz(); listener?.onEngineTap() }
+            1 -> if (settingsEnabled) { buzz(); listener?.onSettings() }
             2 -> { buzz(); listener?.onDelete() }
             3 -> { buzz(); listener?.onEnter() }
             4 -> { buzz(); listener?.onSpace() }
@@ -275,7 +272,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     override fun dispatchHoverEvent(event: MotionEvent): Boolean = a11y.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 
     // --- touch ---
-    private var pressed = 0 // 0 none, 1 chip, 2 del, 3 enter, 4 space, 5 button, 6 cancel, 7 hint
+    private var pressed = 0 // 0 none, 1 settings, 2 del, 3 enter, 4 space, 5 button, 6 cancel, 7 hint
     private var downAt = 0L
     private var longPressFired = false
     private val longPress = Runnable { if (pressed == 1) { longPressFired = true; buzz(); listener?.onModeTap() } }
@@ -285,7 +282,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     }
 
     private fun zone(x: Float, y: Float): Int {
-        if (chipRect().contains(x, y)) return 1
+        if (settingsRect().contains(x, y)) return 1
         if (delRect().contains(x, y)) return 2
         if (enterRect().contains(x, y)) return 3
         if (spaceRect().contains(x, y)) return 4
@@ -312,7 +309,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
                         State.LATCHED -> {}
                         else -> {}
                     }
-                    1 -> { handler.postDelayed(longPress, 450) }
+                    1 -> if (settingsEnabled) { buzz(); handler.postDelayed(longPress, 450) }
                     2 -> { buzz(); listener?.onDelete(); handler.postDelayed(delRepeat, 400) }
                     0 -> {}
                     else -> buzz()
@@ -328,7 +325,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
                         State.LATCHED -> { buzz(HapticFeedbackConstants.VIRTUAL_KEY); listener?.onTalkStop() }
                         else -> {}
                     }
-                    1 -> if (z == 1 && !longPressFired) listener?.onEngineTap()
+                    1 -> if (z == 1 && !longPressFired && settingsEnabled) listener?.onSettings()
                     3 -> if (z == 3) listener?.onEnter()
                     4 -> if (z == 4) listener?.onSpace()
                     6 -> if (z == 6) listener?.onTalkCancel()

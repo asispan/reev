@@ -31,7 +31,7 @@ The mic sits in the top bar of the keyboard. One tap and the keys give way to a 
 <td width="33%" valign="top">
 
 ### 2 · Hold &amp; speak
-Your words stream live into the top strip as you talk. Want to go hands-free? A short tap locks it on.
+Your words stream live into the top strip as you talk. Want to go hands-free? A short tap locks it on, and it stops by itself once you have been quiet for 3 seconds.
 
 </td>
 <td width="33%" valign="top">
@@ -72,7 +72,7 @@ On-device NVIDIA Parakeet, or ElevenLabs, Cartesia, Smallest AI and Sarvam over 
 <td valign="top">
 
 **⌨️ A real keyboard, too**<br>
-Glide typing, next-word predictions, context-aware suggestions (we'll vs well), optional Hinglish, long-press accents and digits, cursor swipe on the space bar, and 1,923 emoji.
+Glide typing, next-word predictions, context-aware suggestions (we'll vs well), optional Hinglish, long-press accents and digits, cursor swipe on the space bar, and 1,923 emoji. An optional clipboard (off by default) keeps copied text and images on the phone for an hour, or until you delete them if pinned.
 
 </td>
 </tr>
@@ -139,7 +139,7 @@ Real-mic check (audio played from a speaker into the phone's mic): Parakeet Ultr
 <br>
 
 ```bash
-# JDK 21 · Android SDK 36 · AGP 8.13 · Gradle 9
+# JDK 21 · Android SDK 36 · AGP 9.5 · Gradle 9.9
 ./tools/fetch_deps.sh        # one-time: sherpa-onnx AAR → app/libs (pinned + SHA-256 checked)
 ./gradlew assembleDebug      # or: ./tools/deploy.sh to build + install over USB
 

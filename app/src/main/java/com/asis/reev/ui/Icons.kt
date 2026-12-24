@@ -99,20 +99,96 @@ object Icons {
         c.drawArc(RectF(cx - r * 0.55f, cy - r * 0.4f, cx + r * 0.55f, cy + r * 0.55f), 25f, 130f, false, p)
     }
 
+    /** The usual solid cog: eight teeth with a round hole. */
     fun gear(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
-        val r = s * 0.22f
-        c.drawCircle(cx, cy, r, p)
+        val outer = s * 0.44f; val root = s * 0.335f; val hole = s * 0.15f
+        path.reset(); path.fillType = Path.FillType.EVEN_ODD
         for (i in 0 until 8) {
-            val a = Math.toRadians(i * 45.0)
-            val x1 = cx + (r * 1.25f) * Math.cos(a).toFloat(); val y1 = cy + (r * 1.25f) * Math.sin(a).toFloat()
-            val x2 = cx + (r * 1.75f) * Math.cos(a).toFloat(); val y2 = cy + (r * 1.75f) * Math.sin(a).toFloat()
-            c.drawLine(x1, y1, x2, y2, p)
+            // Each tooth: up from the root circle, across a narrower tip, back down.
+            for ((deg, r) in listOf(-14.5 to root, -9.0 to outer, 9.0 to outer, 14.5 to root)) {
+                val a = Math.toRadians(i * 45.0 + deg)
+                val x = cx + r * Math.cos(a).toFloat(); val y = cy + r * Math.sin(a).toFloat()
+                if (i == 0 && deg < -14) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.arcTo(RectF(cx - root, cy - root, cx + root, cy + root), i * 45f + 14.5f, 16f)
         }
+        path.close()
+        path.addCircle(cx, cy, hole, Path.Direction.CW)
+        c.drawPath(path, p)
+        path.fillType = Path.FillType.WINDING
     }
 
-    fun chevronDown(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
-        val w = s * 0.3f
-        path.reset(); path.moveTo(cx - w, cy - w * 0.4f); path.lineTo(cx, cy + w * 0.5f); path.lineTo(cx + w, cy - w * 0.4f)
+    fun clipboard(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val w = s * 0.33f; val h = s * 0.4f
+        c.drawRoundRect(RectF(cx - w, cy - h * 0.8f, cx + w, cy + h), s * 0.06f, s * 0.06f, p)
+        val old = p.style; p.style = Paint.Style.FILL_AND_STROKE
+        c.drawRoundRect(RectF(cx - w * 0.42f, cy - h, cx + w * 0.42f, cy - h * 0.68f), s * 0.03f, s * 0.03f, p)
+        p.style = old
+        for ((y, r) in listOf(-0.2f to 0.5f, 0.2f to 0.5f, 0.6f to 0.1f)) c.drawLine(cx - w * 0.5f, cy + h * y, cx + w * r, cy + h * y, p)
+    }
+
+    fun back(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val w = s * 0.38f
+        c.drawLine(cx - w, cy, cx + w, cy, p)
+        c.drawLine(cx - w, cy, cx - w * 0.1f, cy - w * 0.9f, p); c.drawLine(cx - w, cy, cx - w * 0.1f, cy + w * 0.9f, p)
+    }
+
+    fun switch(c: Canvas, cx: Float, cy: Float, s: Float, on: Boolean, track: Paint, knob: Paint) {
+        val w = s * 0.46f; val h = s * 0.27f
+        c.drawRoundRect(RectF(cx - w, cy - h, cx + w, cy + h), h, h, track)
+        c.drawCircle(if (on) cx + w - h else cx - w + h, cy, h * 0.58f, knob)
+    }
+
+    fun pencil(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        c.save(); c.rotate(45f, cx, cy)
+        val w = s * 0.12f; val h = s * 0.46f
+        path.reset()
+        path.moveTo(cx - w, cy - h); path.lineTo(cx + w, cy - h); path.lineTo(cx + w, cy + h * 0.6f)
+        path.lineTo(cx, cy + h); path.lineTo(cx - w, cy + h * 0.6f); path.close()
+        c.drawPath(path, p)
+        c.drawLine(cx - w, cy - h * 0.6f, cx + w, cy - h * 0.6f, p)
+        c.restore()
+    }
+
+    fun pin(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val w = s * 0.17f
+        path.reset()
+        path.moveTo(cx - w, cy - s * 0.42f); path.lineTo(cx - w, cy - s * 0.08f); path.lineTo(cx - w * 1.8f, cy + s * 0.1f)
+        path.lineTo(cx + w * 1.8f, cy + s * 0.1f); path.lineTo(cx + w, cy - s * 0.08f); path.lineTo(cx + w, cy - s * 0.42f)
+        c.drawPath(path, p)
+        c.drawLine(cx - w * 1.5f, cy - s * 0.42f, cx + w * 1.5f, cy - s * 0.42f, p)
+        c.drawLine(cx, cy + s * 0.1f, cx, cy + s * 0.44f, p)
+    }
+
+    fun trash(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val w = s * 0.28f; val h = s * 0.4f
+        c.drawLine(cx - w * 1.3f, cy - h * 0.7f, cx + w * 1.3f, cy - h * 0.7f, p)
+        c.drawLine(cx - w * 0.45f, cy - h, cx + w * 0.45f, cy - h, p)
+        path.reset(); path.moveTo(cx - w, cy - h * 0.7f); path.lineTo(cx - w * 0.85f, cy + h); path.lineTo(cx + w * 0.85f, cy + h); path.lineTo(cx + w, cy - h * 0.7f)
+        c.drawPath(path, p)
+        for (d in floatArrayOf(-0.35f, 0.35f)) c.drawLine(cx + w * d, cy - h * 0.25f, cx + w * d, cy + h * 0.55f, p)
+    }
+
+    fun phone(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val w = s * 0.25f; val h = s * 0.42f
+        c.drawRoundRect(RectF(cx - w, cy - h, cx + w, cy + h), s * 0.07f, s * 0.07f, p)
+        c.drawLine(cx - w * 0.3f, cy + h * 0.65f, cx + w * 0.3f, cy + h * 0.65f, p)
+    }
+
+    fun link(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val h = s * 0.19f; val w = s * 0.44f
+        c.drawArc(RectF(cx - w, cy - h, cx - w + 2 * h, cy + h), 90f, 180f, false, p)
+        c.drawArc(RectF(cx + w - 2 * h, cy - h, cx + w, cy + h), 270f, 180f, false, p)
+        for (y in floatArrayOf(-h, h)) {
+            c.drawLine(cx - w + h, cy + y, cx - s * 0.09f, cy + y, p); c.drawLine(cx + s * 0.09f, cy + y, cx + w - h, cy + y, p)
+        }
+        c.drawLine(cx - w * 0.4f, cy, cx + w * 0.4f, cy, p)
+    }
+
+    fun mail(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val w = s * 0.43f; val h = s * 0.32f
+        c.drawRoundRect(RectF(cx - w, cy - h, cx + w, cy + h), s * 0.06f, s * 0.06f, p)
+        path.reset(); path.moveTo(cx - w, cy - h * 0.7f); path.lineTo(cx, cy + h * 0.15f); path.lineTo(cx + w, cy - h * 0.7f)
         c.drawPath(path, p)
     }
 

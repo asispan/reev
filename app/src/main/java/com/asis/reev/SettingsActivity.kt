@@ -190,7 +190,6 @@ class SettingsActivity : Activity() {
         segCloud.setOnClickListener { prefs.cloudEngine.let { prefs.engine = it; Engines.warm(this, it) }; showMode() }
         showMode()
         eng.addView(seg); eng.addView(providers); eng.addView(modeNote)
-        eng.addView(text("Tip: tap the engine chip in the voice panel to switch on the fly.", 12.5f, sub).also { it.setPadding(0, dpi(4), 0, 0) })
 
         // ---- local model
         val loc = section("On-device model (NVIDIA Parakeet)")
@@ -208,7 +207,7 @@ class SettingsActivity : Activity() {
         // ---- modes
         val md = section("Dictation modes")
         md.addView(text("A mode decides how a transcript is shaped and delivered. It picks itself by app; " +
-            "long-press the engine chip in the voice panel to cycle modes by hand.", 13f, sub))
+            "touch and hold the settings icon in the voice panel to cycle modes by hand.", 13f, sub))
         modes.all().forEach { m ->
             md.addView(modeRow(m))
         }
@@ -254,9 +253,16 @@ class SettingsActivity : Activity() {
         toggle(typ, "Double-space for period", prefs.doubleSpacePeriod) { prefs.doubleSpacePeriod = it }
         toggle(typ, "Remove filler words (um, uh) from dictation", prefs.removeFillers) { prefs.removeFillers = it }
         toggle(typ, "Mic button starts listening immediately", prefs.autoStartVoice) { prefs.autoStartVoice = it }
+        toggle(typ, "Hands-free dictation stops after 3 seconds of silence", prefs.autoStopSilence) { prefs.autoStopSilence = it }
+        toggle(typ, "Clipboard: keep copied text and images for 1 hour", prefs.clipboard) { com.asis.reev.clip.ClipStore.get(this).setEnabled(it) }
+        toggle(typ, "Offer recently copied text above the keys", prefs.clipSuggest) { prefs.clipSuggest = it }
         toggle(typ, "Add a space when dictating mid-sentence", prefs.smartSpacing) { prefs.smartSpacing = it }
         toggle(typ, "Keep a dictation history", prefs.historyEnabled) { prefs.historyEnabled = it }
         typ.addView(button("Open history") { startActivity(Intent(this, HistoryActivity::class.java)) }, spaced())
+        typ.addView(button("Clear clipboard") {
+            com.asis.reev.clip.ClipStore.get(this).clear()
+            android.app.AlertDialog.Builder(this).setMessage("Reev's saved clips, including pinned ones, are deleted from this phone.").setPositiveButton("OK", null).show()
+        }, spaced())
         typ.addView(button("Forget learned words") {
             Suggest.forgetAll(this)
             android.app.AlertDialog.Builder(this).setMessage("Learned words deleted from this phone.").setPositiveButton("OK", null).show()

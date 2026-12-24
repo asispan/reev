@@ -19,7 +19,7 @@ head = ("Reev is free software: you can redistribute it and/or modify it under t
         "Source code: https://github.com/asispan/reev\n"
         "Full licence: https://www.gnu.org/licenses/agpl-3.0.txt\n\n")
 parts = [head, txt.strip(), ""]
-for name in ["Apache-2.0.txt", "onnxruntime-MIT.txt", "Unicode-3.0.txt"]:
+for name in ["Apache-2.0.txt", "onnxruntime-MIT.txt", "silero-vad-MIT.txt", "Unicode-3.0.txt"]:
     parts += ["\n" + "=" * 60, name.removesuffix(".txt"), "=" * 60, (root / "licenses" / name).read_text().strip()]
 parts += ["\n" + "=" * 60, "CC-BY-SA-4.0", "=" * 60,
           "Full text: https://creativecommons.org/licenses/by-sa/4.0/legalcode (also in licenses/CC-BY-SA-4.0.txt in the source)."]

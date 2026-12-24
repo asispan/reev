@@ -20,6 +20,9 @@ Licensed under the Apache License 2.0 ([`licenses/Apache-2.0.txt`](licenses/Apac
 ### ONNX Runtime (bundled inside the sherpa-onnx AAR: `libonnxruntime.so`)
 <https://github.com/microsoft/onnxruntime>. Copyright (c) Microsoft Corporation. MIT License ([`licenses/onnxruntime-MIT.txt`](licenses/onnxruntime-MIT.txt)).
 
+### Silero VAD (bundled model: `app/src/main/assets/silero_vad.int8.onnx`)
+<https://github.com/snakers4/silero-vad>. Copyright (c) 2020-present Silero Team. MIT License ([`licenses/silero-vad-MIT.txt`](licenses/silero-vad-MIT.txt)). int8 ONNX export published by the sherpa-onnx project (SHA-256 `c36d490aff5ab924ca6c7aeec4d8f6bd3d22db6fa17611b9c5b17eae58ac3a20`).
+
 ### OkHttp and Okio
 <https://square.github.io/okhttp/>. Copyright Square, Inc. Apache License 2.0.
 

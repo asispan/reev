@@ -110,6 +110,12 @@ class Lexicon(
         return if (id != null) allowed(id) else learned.containsKey(w)
     }
 
+    /** A dictionary word the Hinglish toggle hides. Glide has its own word lists, which must respect it too. */
+    fun hidden(w: String): Boolean = ids[w]?.let { !allowed(it) } ?: false
+
+    /** Hinglish-only, or a word the user taught: the English swipe model has never seen it. */
+    fun beyondEnglish(w: String): Boolean = ids[w]?.let { (tags[it].toInt() and 1) == 0 } ?: learned.containsKey(w)
+
     /** In the built-in dictionary (not just learned). */
     fun inDictionary(w: String) = ids.containsKey(norm(w))
 

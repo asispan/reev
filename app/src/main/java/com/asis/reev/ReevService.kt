@@ -577,7 +577,13 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         glideExec.execute {
             if (!suggest.ready) return@execute
             if (layoutKey != glideLayoutKey || glideDecoder == null) {
-                glideDecoder = com.asis.reev.glide.GlideDecoder(centers, suggest.glideVocab())
+                val net = try {
+                    com.asis.reev.glide.loadSwipeNet { assets.open(it) }
+                } catch (e: java.io.IOException) {
+                    android.util.Log.w("ReevGlide", "Using geometric swipe decoder", e)
+                    null
+                }
+                glideDecoder = com.asis.reev.glide.GlideDecoder(centers, suggest.glideVocab(), net, suggest::hidden, suggest::beyondEnglish)
                 glideLayoutKey = layoutKey
             }
             glideDecoder?.let(action)
@@ -587,11 +593,12 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     override fun onGlide(xs: FloatArray, ys: FloatArray, n: Int) {
         if (sensitive) return
         val cx = xs.copyOf(n); val cy = ys.copyOf(n)
+        val previous = prevWord(0).first?.lowercase()
         val shift = keyboard.shift
         val gen = inputGen
         withGlideDecoder { decoder ->
             val t0 = System.currentTimeMillis()
-            val cands = decoder.decode(cx, cy, n, 5)
+            val cands = decoder.decode(cx, cy, n, 5, previous)
             if (BuildConfig.DEBUG) android.util.Log.d("ReevGlide", "decoded $n pts in ${System.currentTimeMillis() - t0} ms, ${cands.size} candidates")
             main.post { if (gen == inputGen && !sensitive) commitGlide(cands, shift) }
         }

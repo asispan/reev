@@ -35,7 +35,12 @@ jobs:
       - name: Build TinyASR from its pinned commit
         run: ./tools/build_tinyasr.sh
 
+      - name: Build the swipe library
+        run: bash ./tools/build_swipe.sh && bash ./tools/build_swipe.sh host
+
       - name: Unit tests
+        env:
+          REEV_JNI: ${{ github.workspace }}/build/swipe-host   # test the C code phones run, against the Kotlin version
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Lint
@@ -60,6 +65,7 @@ jobs:
           REEV_KEYSTORE="$RUNNER_TEMP/ci.jks" REEV_KEYSTORE_PASSWORD=ci-pass-123 ./gradlew --no-daemon assembleRelease
           for abi in arm64-v8a armeabi-v7a; do
             unzip -tq app/build/outputs/apk/release/app-release.apk "lib/$abi/libreev_tinyasr.so"
+            unzip -tq app/build/outputs/apk/release/app-release.apk "lib/$abi/libreev_swipe.so"
           done
           # Release must carry no transcript/debug logging strings.
           unzip -p app/build/outputs/apk/release/app-release.apk 'classes*.dex' | strings | { ! grep -E "decoded .* pts|<- .* chars"; }

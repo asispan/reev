@@ -49,6 +49,11 @@ The combined and modified lexicon is licensed under **Creative Commons Attributi
 
 **Changes by the Reev project:** the sources were tokenised, case-normalised, filtered, deduplicated and merged, then converted into word-frequency, word-pair (bigram) and contraction tables. Hinglish pair counts are halved. `tools/build_lexicon.py` reproduces the build, and [`app/src/main/assets/lexicon/SOURCES.md`](app/src/main/assets/lexicon/SOURCES.md) records the SHA-256 of each output.
 
+### Swipe typing: `app/src/main/assets/glide/`
+The swipe models, prompt word counts and word pairs were trained or counted by the Reev project from the **swipe.futo.org** dataset (<https://huggingface.co/datasets/futo-org/swipe.futo.org>), Copyright (c) 2025 FUTO, MIT License ([`licenses/futo-swipe-dataset-MIT.txt`](licenses/futo-swipe-dataset-MIT.txt)). No FUTO model weights or code are included.
+
+`extra.txt` is a filtered word list from **wordfreq 3.1.1** by Robyn Speer (<https://github.com/rspeer/wordfreq>), licensed under CC BY-SA 4.0. Its upstream sources (including OpenSubtitles, Wikipedia, Google Books Ngrams, the Leeds Internet Corpus, ParaCrawl and SUBTLEX by Marc Brysbaert et al.) are credited in [`wordfreq-notices.txt`](app/src/main/assets/glide/wordfreq-notices.txt), which ships with the app.
+
 ### Emoji list: `app/src/main/assets/emoji.tsv`
 Derived from Unicode `emoji-test.txt`, Version 18.0 (<https://www.unicode.org/Public/emoji/>), © 2026 Unicode®, Inc. The file was reduced to fully-qualified emoji, grouped by category. Licence: Unicode License v3 ([`licenses/Unicode-3.0.txt`](licenses/Unicode-3.0.txt)). Unicode and the Unicode Logo are registered trademarks of Unicode, Inc. in the U.S. and other countries.
 

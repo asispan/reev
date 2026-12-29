@@ -31,18 +31,16 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
 
         // Worker thread only, like every native call.
         private var loaded: Pair<LocalModel, Long>? = null
-        /** Retired handles with the number of open sessions still using each. */
-        private val retiring = HashMap<Long, Int>()
-        private val live = HashSet<Session>()
+        private val users = HashMap<Long, Int>()
 
         /** Detaches the cached model; its handle is freed when its last session closes. */
-        fun release() { worker.execute { loaded?.let { if (live.isEmpty()) TinyAsr.free(it.second) else retiring[it.second] = live.size }; loaded = null } }
+        fun release() { worker.execute { unload() } }
 
-        /** Sessions use the model's memory: close them before it goes. */
+        /** A warm-up or download must never close another session's stream. */
         private fun unload() {
-            live.toList().forEach { it.closeNative() }
-            loaded?.let { TinyAsr.free(it.second) }
+            val h = loaded?.second ?: return
             loaded = null
+            if (h !in users) TinyAsr.free(h)
         }
     }
 
@@ -77,7 +75,6 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
         // Worker thread only.
         private var native = 0L
         private var modelHandle = 0L
-        private var closed = false
         private var fed = 0
         private var error: Throwable? = null
         private val transcript = TinyTranscript()
@@ -87,7 +84,8 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
             guard {
                 modelHandle = handle()
                 native = TinyAsr.open(modelHandle, lang)
-                live += this
+                check(native != 0L) { "Could not open TinyASR session" }
+                users[modelHandle] = (users[modelHandle] ?: 0) + 1
                 push(FloatArray(LEAD))
             }
         }
@@ -125,14 +123,13 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
         override fun cancel() { cancelled = true; done = true; worker.execute { closeNative() } }
 
         fun closeNative() {
-            if (closed) return
-            closed = true
-            live -= this
-            if (native != 0L) TinyAsr.close(native)
+            if (native == 0L) return
+            TinyAsr.close(native)
             native = 0L
-            if (modelHandle in retiring) {
-                val left = (retiring[modelHandle] ?: 1) - 1
-                if (left <= 0) { retiring.remove(modelHandle); TinyAsr.free(modelHandle) } else retiring[modelHandle] = left
+            val left = users.getValue(modelHandle) - 1
+            if (left > 0) users[modelHandle] = left else {
+                users.remove(modelHandle)
+                if (loaded?.second != modelHandle) TinyAsr.free(modelHandle)
             }
         }
 

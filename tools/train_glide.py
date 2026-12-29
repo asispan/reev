@@ -73,14 +73,15 @@ def export(net):
 
 if __name__=='__main__':
     dev,labels=pack(read(sys.argv[2],False))
-    if not (root/'train.pt').exists():
+    cache=root/('train-temporal.pt' if temporal else 'train.pt')   # the two modes sample swipes differently
+    if not cache.exists():
         stream=read(sys.argv[1],True)
         chunks=[]
         while rows:=list(itertools.islice(stream,25000)):
             x,y=pack(rows);chunks.append((x,F.pad(y,(0,20-y.shape[1]))));print('chunks',len(chunks),flush=True)
         X,Y=[torch.cat(v) for v in zip(*chunks)]
-        torch.save((X,Y),root/'train.pt')
-    else: X,Y=torch.load(root/'train.pt',weights_only=True)
+        torch.save((X,Y),cache)
+    else: X,Y=torch.load(cache,weights_only=True)
     print(device,X.shape,flush=True)
     from collections import Counter
     counts=Counter(''.join(chr(i+96) for i in row if i) for row in Y.tolist())

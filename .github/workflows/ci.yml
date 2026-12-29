@@ -36,9 +36,11 @@ jobs:
         run: ./tools/build_tinyasr.sh
 
       - name: Build the swipe library
-        run: bash ./tools/build_swipe.sh
+        run: bash ./tools/build_swipe.sh && bash ./tools/build_swipe.sh host
 
       - name: Unit tests
+        env:
+          REEV_JNI: ${{ github.workspace }}/build/swipe-host   # test the C code phones run, against the Kotlin version
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Lint

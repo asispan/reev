@@ -101,9 +101,9 @@ class SwipeNet(input: InputStream, val counts: Map<String, Long>, extra: InputSt
         return f
     }
 
-    internal fun predict(points: FloatArray): FloatArray {
+    internal fun predict(points: FloatArray, native: Boolean = SwipeNative.enabled): FloatArray {
         var x = features(points)
-        if (SwipeNative.enabled) SwipeNative.forward(x, weights, temporal)?.let { return it }
+        if (native) SwipeNative.forward(x, weights, temporal)?.let { return it }
         val buffers = Array(2) { FloatArray(T * H) }
         var offset = 0
         for (b in 0..dilation.size) {

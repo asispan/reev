@@ -62,10 +62,15 @@ class SettingsActivity : Activity() {
         }.let {}
     }
     private lateinit var col: LinearLayout
-    private val fg = Color.parseColor("#F3F3F6")
-    private val sub = Color.parseColor("#9A9CA6")
+    // Brand palette: rani #E2336B, peacock #0E8C8C, ink #121826, muted #8B8F9C.
+    private val fg = Color.parseColor("#FAF8F4")
+    private val sub = Color.parseColor("#8B8F9C")
     private val accent = Color.parseColor("#E2336B")
     private val card = Color.parseColor("#1B1C20")
+    private val raised = Color.parseColor("#1B1C20")
+    private val link = Color.parseColor("#FF9DB8")
+    private val done = Color.parseColor("#8FE0D6")
+    private val unselected = Color.parseColor("#475066")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,10 +109,12 @@ class SettingsActivity : Activity() {
     /** Opens the page where a dictation engine is obtained: model downloads, or the API keys in cloud mode. */
     private fun jumpToEngine() = open(if (prefs.engine == Engine.LOCAL) Tab.LOCAL else Tab.CLOUD)
 
+    private var restoringScroll = false
     private fun open(t: Tab) {
         if (t == tab) { scroller.smoothScrollTo(0, 0); return }
         currentFocus?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
         tab = t
+        restoringScroll = false
         render()
         scroller.scrollTo(0, 0)
     }
@@ -144,7 +151,7 @@ class SettingsActivity : Activity() {
         // Reev's screens are English-only: keep them left-to-right under RTL locales instead of half-mirroring.
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; textDirection = View.TEXT_DIRECTION_LTR }
         scroller = ScrollView(this)
-        nav = NavBar(this, accent, sub, Color.parseColor("#26282E")) { open(it) }
+        nav = NavBar(this, accent, sub, raised) { open(it) }
         root.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(nav)
         setContentView(root)
@@ -179,7 +186,8 @@ class SettingsActivity : Activity() {
 
     /** Rebuilds the current page, keeping its scroll position. */
     private fun render() {
-        val y = scroller.scrollY
+        val y = if (restoringScroll) scroller.scrollY else 0
+        restoringScroll = true
         modelViews.clear(); setupBox = null
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(18), dpi(20), dpi(18), bottomPad) }
         when (tab) { Tab.HOME -> home(); Tab.LOCAL -> local(); Tab.CLOUD -> cloud(); Tab.SETTINGS -> settings() }
@@ -201,7 +209,7 @@ class SettingsActivity : Activity() {
         test.addView(EditText(this).apply {
             setText(tryText)
             hint = "Tap here, then tap the mic"; setTextColor(fg); setHintTextColor(sub); minLines = 3
-            gravity = Gravity.TOP; background = rounded(Color.parseColor("#26282E"), 12)
+            gravity = Gravity.TOP; background = rounded(raised, 12)
             setPadding(dpi(12), dpi(12), dpi(12), dpi(12))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             addTextChangedListener(object : TextWatcher {
@@ -219,7 +227,7 @@ class SettingsActivity : Activity() {
         val segLocal = segment(Tab.LOCAL)
         val segCloud = segment(Tab.CLOUD)
         val seg = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; background = rounded(Color.parseColor("#26282E"), 12)
+            orientation = LinearLayout.HORIZONTAL; background = rounded(raised, 12)
             setPadding(dpi(3), 0, dpi(3), 0); isBaselineAligned = false
             // The row wraps its content; MATCH_PARENT children all take the height of the tallest one, so the pill fills it.
             addView(segLocal, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)); addView(segCloud, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
@@ -300,7 +308,7 @@ class SettingsActivity : Activity() {
             row.addView(providerLabel(name, logo, requestOnly = true), LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(button("Request") { requestProvider(name) }.apply {
                 contentDescription = "Request $name by email"
-                background = android.graphics.drawable.InsetDrawable(rounded(Color.parseColor("#26282E"), 20), 0, dpi(5), 0, dpi(5))
+                background = android.graphics.drawable.InsetDrawable(rounded(raised, 20), 0, dpi(5), 0, dpi(5))
                 setPadding(dpi(12), 0, dpi(12), 0); minimumWidth = dpi(88); setTextColor(fg)
             })
             more.addView(row)
@@ -379,7 +387,7 @@ class SettingsActivity : Activity() {
 
         val about = section("About")
         fun link(label: String, size: Float = 15f, action: () -> Unit) {
-            about.addView(text(label, size, Color.parseColor("#FF9DB8")).apply {
+            about.addView(text(label, size, link).apply {
                 minHeight = dpi(48); gravity = Gravity.CENTER_VERTICAL; isFocusable = true
                 setOnClickListener { action() }
             })
@@ -409,7 +417,7 @@ class SettingsActivity : Activity() {
         val box = section("Learned words")
         val words = Suggest.learnedWords(this)
         val list = text("", 14f, if (words.isEmpty()) sub else fg).apply {
-            background = rounded(Color.parseColor("#26282E"), 12); setPadding(dpi(12), dpi(12), dpi(12), dpi(12)); setLineSpacing(dpi(4).toFloat(), 1f)
+            background = rounded(raised, 12); setPadding(dpi(12), dpi(12), dpi(12), dpi(12)); setLineSpacing(dpi(4).toFloat(), 1f)
         }
         val short = 40
         fun show(all: Boolean) {
@@ -461,7 +469,7 @@ class SettingsActivity : Activity() {
     private fun step(box: LinearLayout, label: String, done: Boolean, action: String, doneLabel: String = "✓ Done", onClick: () -> Unit) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(1), 0, dpi(1)); minimumHeight = dpi(50) }
         row.addView(text(label, 15f, fg), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dpi(12) })
-        if (done) row.addView(text(doneLabel, 14f, Color.parseColor("#5BD68A"), bold = true).apply {
+        if (done) row.addView(text(doneLabel, 14f, done, bold = true).apply {
             minWidth = dpi(92); gravity = Gravity.START or Gravity.CENTER_VERTICAL
         })
         else row.addView(button(action, onClick))
@@ -587,7 +595,7 @@ class SettingsActivity : Activity() {
             minHeight = dpi(48); minimumHeight = dpi(48)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
-            background = rounded(Color.parseColor("#26282E"), 10)
+            background = rounded(raised, 10)
             setPadding(dpi(12), dpi(10), dpi(12), dpi(10))
             addTextChangedListener(object : TextWatcher {
                 override fun afterTextChanged(s: Editable?) { prefs.setApiKey(e, s.toString()) }
@@ -628,7 +636,7 @@ class SettingsActivity : Activity() {
         addView(object : View(context) {
             override fun onDraw(canvas: android.graphics.Canvas) {
                 engine.drawIcon(canvas, width / 2f, height / 2f, context.dp(26f),
-                    if (isSelected) Color.WHITE else Color.parseColor("#C2C4CF"), context.dp(2f))
+                    if (isSelected) Color.WHITE else unselected, context.dp(2f))
             }
         }, dpi(26), dpi(26))
         addView(text(engine.title, 14.5f, fg, bold = true).apply {
@@ -642,7 +650,7 @@ class SettingsActivity : Activity() {
         // InsetDrawable replaces padding, so apply this after the background.
         segment.setPadding(dpi(6), dpi(8), dpi(6), dpi(8))
         segment.isSelected = selected
-        (segment.getChildAt(1) as TextView).setTextColor(if (selected) Color.WHITE else Color.parseColor("#C2C4CF"))
+        (segment.getChildAt(1) as TextView).setTextColor(if (selected) Color.WHITE else unselected)
     }
 
     /** Selected-segment pill, inset 3 dp top and bottom so the segment itself can be 48 dp tall. */

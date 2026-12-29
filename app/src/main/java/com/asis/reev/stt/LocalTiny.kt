@@ -33,7 +33,8 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
         private var loaded: Pair<LocalModel, Long>? = null
         private val live = HashSet<Session>()
 
-        fun release() { worker.execute { unload() } }
+        /** Frees only the cached model once active sessions have closed themselves. */
+        fun release() { worker.execute { loaded?.let { if (live.isEmpty()) TinyAsr.free(it.second) }; loaded = null } }
 
         /** Sessions use the model's memory: close them before it goes. */
         private fun unload() {

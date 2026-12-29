@@ -69,7 +69,7 @@ class SettingsActivity : Activity() {
     private val card = Color.parseColor("#1B1C20")
     private val raised = Color.parseColor("#1B1C20")
     private val link = Color.parseColor("#FF9DB8")
-    private val done = Color.parseColor("#8FE0D6")
+    private val doneColor = Color.parseColor("#8FE0D6")
     private val unselected = Color.parseColor("#475066")
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -469,7 +469,7 @@ class SettingsActivity : Activity() {
     private fun step(box: LinearLayout, label: String, done: Boolean, action: String, doneLabel: String = "✓ Done", onClick: () -> Unit) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(1), 0, dpi(1)); minimumHeight = dpi(50) }
         row.addView(text(label, 15f, fg), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dpi(12) })
-        if (done) row.addView(text(doneLabel, 14f, done, bold = true).apply {
+        if (done) row.addView(text(doneLabel, 14f, doneColor, bold = true).apply {
             minWidth = dpi(92); gravity = Gravity.START or Gravity.CENTER_VERTICAL
         })
         else row.addView(button(action, onClick))

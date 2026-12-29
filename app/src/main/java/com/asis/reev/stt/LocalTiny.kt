@@ -77,6 +77,7 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
         // Worker thread only.
         private var native = 0L
         private var modelHandle = 0L
+        private var closed = false
         private var fed = 0
         private var error: Throwable? = null
         private val transcript = TinyTranscript()
@@ -124,6 +125,8 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
         override fun cancel() { cancelled = true; done = true; worker.execute { closeNative() } }
 
         fun closeNative() {
+            if (closed) return
+            closed = true
             live -= this
             if (native != 0L) TinyAsr.close(native)
             native = 0L

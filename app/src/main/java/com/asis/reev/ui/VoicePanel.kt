@@ -29,8 +29,6 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
         fun onSettings()
         /** The hint is a call to action (dictation engine not ready) and was tapped. */
         fun onHintTap() {}
-        /** Long-press on the settings icon: cycle the dictation mode. */
-        fun onModeTap()
         fun onDelete()
         fun onEnter()
         fun onSpace()
@@ -38,10 +36,6 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
 
     var listener: Listener? = null
     var hapticsOn = true
-    /** Name of the mode the next dictation will use, shown in the idle prompt. */
-    var modeLabel = ""
-        set(v) { if (field != v) { field = v; invalidate(); a11y.invalidateRoot() } }
-
     var state = State.IDLE
         set(v) { if (field != v) a11y.invalidateRoot(); field = v; updateAnim(); invalidate(); onState?.invoke(v) }
     var onState: ((State) -> Unit)? = null
@@ -191,7 +185,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
 
         // hint
         val h = hint ?: when (state) {
-            State.IDLE -> (if (modeLabel.isNotEmpty()) "$modeLabel  ·  " else "") + "Hold to talk  ·  tap to lock"
+            State.IDLE -> "Hold to talk  ·  tap to lock"
             State.RECORDING -> "Listening… release to insert"
             State.LATCHED -> if (stopsOnSilence) "Listening… pause or tap to insert" else "Listening… tap to insert"
             State.TRANSCRIBING -> "Transcribing…"
@@ -274,8 +268,6 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
     // --- touch ---
     private var pressed = 0 // 0 none, 1 settings, 2 del, 3 enter, 4 space, 5 button, 6 cancel, 7 hint
     private var downAt = 0L
-    private var longPressFired = false
-    private val longPress = Runnable { if (pressed == 1) { longPressFired = true; buzz(); listener?.onModeTap() } }
     private val handler = Handler(Looper.getMainLooper())
     private val delRepeat = object : Runnable {
         override fun run() { if (pressed == 2) { listener?.onDelete(); handler.postDelayed(this, 60) } }
@@ -309,7 +301,7 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
                         State.LATCHED -> {}
                         else -> {}
                     }
-                    1 -> if (settingsEnabled) { buzz(); handler.postDelayed(longPress, 450) }
+                    1 -> if (settingsEnabled) buzz()
                     2 -> { buzz(); listener?.onDelete(); handler.postDelayed(delRepeat, 400) }
                     0 -> {}
                     else -> buzz()
@@ -325,19 +317,18 @@ class VoicePanel(ctx: Context, private val pal: Palette) : View(ctx) {
                         State.LATCHED -> { buzz(HapticFeedbackConstants.VIRTUAL_KEY); listener?.onTalkStop() }
                         else -> {}
                     }
-                    1 -> if (z == 1 && !longPressFired && settingsEnabled) listener?.onSettings()
+                    1 -> if (z == 1 && settingsEnabled) listener?.onSettings()
                     3 -> if (z == 3) listener?.onEnter()
                     4 -> if (z == 4) listener?.onSpace()
                     6 -> if (z == 6) listener?.onTalkCancel()
                     7 -> if (z == 7) listener?.onHintTap()
                 }
-                handler.removeCallbacks(delRepeat); handler.removeCallbacks(longPress)
-                longPressFired = false
+                handler.removeCallbacks(delRepeat)
                 pressed = 0; invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
                 if (pressed == 5 && state == State.RECORDING) listener?.onTalkStop()
-                handler.removeCallbacks(delRepeat); handler.removeCallbacks(longPress); longPressFired = false; pressed = 0; invalidate()
+                handler.removeCallbacks(delRepeat); pressed = 0; invalidate()
             }
         }
         return true

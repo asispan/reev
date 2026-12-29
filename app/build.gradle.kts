@@ -2,6 +2,22 @@ plugins {
     id("com.android.application")
 }
 
+// A missing VAD asset makes sherpa-onnx terminate the IME on the first microphone tap.
+val verifySpeechAssets by tasks.registering {
+    val detector = layout.projectDirectory.file("src/main/assets/silero_vad.int8.onnx")
+    doLast {
+        check(detector.asFile.length() == 212860L) {
+            "Missing or incomplete Silero VAD. Run ./tools/fetch_deps.sh before building Reev."
+        }
+        for (abi in listOf("arm64-v8a", "armeabi-v7a")) {
+            check(layout.projectDirectory.file("src/main/jniLibs/$abi/libreev_tinyasr.so").asFile.length() > 0L) {
+                "Missing TinyASR for $abi. Run ./tools/build_tinyasr.sh before building Reev."
+            }
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(verifySpeechAssets) }
+
 android {
     namespace = "com.asis.reev"
     compileSdk = 36
@@ -10,8 +26,8 @@ android {
         applicationId = "com.asis.reev"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.3.8"
+        versionCode = 13
+        versionName = "0.3.9"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // Dependency-free on-device accessibility check; see app/src/androidTest.
         testInstrumentationRunner = "com.asis.reev.A11yProbe"

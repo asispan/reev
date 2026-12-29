@@ -66,4 +66,7 @@ class PcmBuffer(private val maxSamples: Int = MAX_SAMPLES) {
     }
 
     @Synchronized fun snapshot(): ShortArray = data.copyOf(size)
+
+    /** Everything added after the first [start] samples. */
+    @Synchronized fun from(start: Int): ShortArray = data.copyOfRange(start.coerceAtMost(size), size)
 }

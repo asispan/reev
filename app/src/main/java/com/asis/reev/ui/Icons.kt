@@ -118,6 +118,36 @@ object Icons {
         path.fillType = Path.FillType.WINDING
     }
 
+    fun home(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val w = s * 0.42f; val h = s * 0.4f
+        path.reset()
+        path.moveTo(cx - w, cy - h * 0.05f); path.lineTo(cx, cy - h); path.lineTo(cx + w, cy - h * 0.05f)
+        path.moveTo(cx - w * 0.72f, cy - h * 0.25f); path.lineTo(cx - w * 0.72f, cy + h); path.lineTo(cx + w * 0.72f, cy + h); path.lineTo(cx + w * 0.72f, cy - h * 0.25f)
+        path.moveTo(cx - w * 0.22f, cy + h); path.lineTo(cx - w * 0.22f, cy + h * 0.4f); path.lineTo(cx + w * 0.22f, cy + h * 0.4f); path.lineTo(cx + w * 0.22f, cy + h)
+        c.drawPath(path, p)
+    }
+
+    /** Down arrow onto a line: models downloaded to the phone. */
+    fun download(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val h = s * 0.4f; val d = s * 0.22f
+        path.reset()
+        path.moveTo(cx, cy - h); path.lineTo(cx, cy + h * 0.45f)
+        path.moveTo(cx - d, cy + h * 0.45f - d); path.lineTo(cx, cy + h * 0.45f); path.lineTo(cx + d, cy + h * 0.45f - d)
+        path.moveTo(cx - s * 0.36f, cy + h); path.lineTo(cx + s * 0.36f, cy + h)
+        c.drawPath(path, p)
+    }
+
+    fun cloud(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+        val base = cy + s * 0.28f
+        path.reset()
+        path.moveTo(cx - s * 0.28f, base)
+        path.arcTo(RectF(cx - s * 0.48f, base - s * 0.38f, cx - s * 0.1f, base), 90f, 165f, false)
+        path.arcTo(RectF(cx - s * 0.27f, base - s * 0.62f, cx + s * 0.23f, base - s * 0.12f), 190f, 145f, false)
+        path.arcTo(RectF(cx + s * 0.06f, base - s * 0.4f, cx + s * 0.46f, base), 280f, 170f, false)
+        path.close()
+        c.drawPath(path, p)
+    }
+
     fun clipboard(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
         val w = s * 0.33f; val h = s * 0.4f
         c.drawRoundRect(RectF(cx - w, cy - h * 0.8f, cx + w, cy + h), s * 0.06f, s * 0.06f, p)

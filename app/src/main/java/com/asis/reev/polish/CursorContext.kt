@@ -3,8 +3,7 @@ package com.asis.reev.polish
 /**
  * The text either side of the caret at the moment dictation starts.
  *
- * Read once per utterance: it decides the mechanical polish (spacing, capitalisation) and is the
- * context an AI transform sees. Never held across editors - see [of].
+ * Read once per utterance for on-device spacing and capitalisation. See [of].
  */
 data class CursorContext(val before: String, val after: String) {
 
@@ -20,7 +19,7 @@ data class CursorContext(val before: String, val after: String) {
 
     /** True when what precedes the caret already closes a sentence. */
     val afterSentenceEnd: Boolean
-        get() = lastBefore?.let { it == '.' || it == '!' || it == '?' || it == '\n' } ?: true
+        get() = lastBefore?.let { it in SENTENCE_ENDS || it == '\n' } ?: true
 
     /** True when the caret is literally at position 0 with nothing but whitespace before it. */
     val blankBefore: Boolean get() = before.isBlank()
@@ -28,6 +27,9 @@ data class CursorContext(val before: String, val after: String) {
     companion object {
         /** How far either side of the caret we look. Beyond this is noise no polish rule needs. */
         const val WINDOW = 2000
+
+        /** Includes the Hindi/Bengali/Odia danda and the Urdu full stop and question mark. */
+        const val SENTENCE_ENDS = ".!?।۔؟"
 
         val EMPTY = CursorContext("", "")
 

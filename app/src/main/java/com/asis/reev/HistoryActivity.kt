@@ -128,18 +128,15 @@ class HistoryActivity : Activity() {
                 Delivery.perform(this, null, e.text, DeliveryAction.COPY, null, false)
             }
             .setNeutralButton("Retry") { _, _ ->
-                // No input connection here: re-run the mode and copy the result.
+                // No input connection here: re-run on-device cleanup only.
                 val modes = com.asis.reev.mode.ModeStore(this)
                 val mode = modes.all().firstOrNull { it.name.equals(e.mode, true) } ?: modes.resolve(e.app)
-                val tr = if (prefs.aiKey.isNotEmpty() && prefs.aiModel.isNotEmpty() && mode.prompt.isNotBlank()) Llm(prefs) else Local()
+                val tr = Local()
                 val out = Thread {
-                    val text = tr.transform(e.raw, mode.prompt, com.asis.reev.polish.CursorContext.EMPTY, prefs.removeFillers) { false }
-                    val err = tr.lastError
+                    val text = tr.transform(e.raw, "", com.asis.reev.polish.CursorContext.EMPTY, prefs.removeFillers) { false }
                     runOnUiThread {
                         Delivery.perform(this, null, text, DeliveryAction.COPY, null, false)
-                        val msg = if (err != null) "AI rewrite failed ($err) — copied local cleanup to clipboard."
-                            else "Retried and copied to the clipboard."
-                        AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show()
+                        AlertDialog.Builder(this).setMessage("Retried with on-device cleanup and copied to the clipboard.").setPositiveButton("OK", null).show()
                     }
                 }
                 out.start()

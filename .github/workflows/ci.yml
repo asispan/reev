@@ -32,6 +32,9 @@ jobs:
       - name: Fetch pinned native deps (checksum-verified)
         run: ./tools/fetch_deps.sh
 
+      - name: Build TinyASR from its pinned commit
+        run: ./tools/build_tinyasr.sh
+
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
@@ -55,5 +58,8 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass ci-pass-123 -keypass ci-pass-123 \
             -alias reev-upload -keyalg RSA -keysize 2048 -validity 1 -dname CN=ci
           REEV_KEYSTORE="$RUNNER_TEMP/ci.jks" REEV_KEYSTORE_PASSWORD=ci-pass-123 ./gradlew --no-daemon assembleRelease
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -tq app/build/outputs/apk/release/app-release.apk "lib/$abi/libreev_tinyasr.so"
+          done
           # Release must carry no transcript/debug logging strings.
           unzip -p app/build/outputs/apk/release/app-release.apk 'classes*.dex' | strings | { ! grep -E "decoded .* pts|<- .* chars"; }

@@ -24,6 +24,7 @@ class LocalParakeet(private val ctx: Context, private val model: LocalModel) : S
         @Volatile var lastLoadMs = 0L
         @Volatile var lastDecode = ""
 
+        /** Frees only the cached recognizer. Offline decode is synchronous, so no session can be using it here. */
         fun release() { worker.execute { loaded?.second?.release(); loaded = null } }
     }
 

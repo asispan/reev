@@ -50,7 +50,7 @@ object DictationPolish {
         }
         if (plan.capitalise) t = t.replaceFirstChar { it.uppercaseChar() }
         if (plan.leadingSpace && !t[0].isWhitespace()) t = " $t"
-        val endsSentence = t.trimEnd().lastOrNull()?.let { it == '.' || it == '!' || it == '?' } == true
+        val endsSentence = t.trimEnd().lastOrNull()?.let { it in CursorContext.SENTENCE_ENDS } == true
         if (endsSentence && !t.endsWith(" ") && (ctx.firstAfter ?: ' ') !in CLOSERS) t += " "
         return t
     }

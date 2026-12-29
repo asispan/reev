@@ -60,6 +60,35 @@ class GlideDecoderTest {
         assertTrue("top-3 accuracy too low: $top3/$n", top3 >= n * 0.85)
     }
 
+    @Test fun roundedTurnsAndOffCentreLifts() {
+        val kc = keys()
+        val byChar = kc.associateBy { it.ch }
+        val decoder = GlideDecoder(kc, vocab())
+        val words = listOf("keyboard", "message", "morning", "weekend", "together", "birthday",
+            "because", "tomorrow", "running", "family", "water", "coffee", "little", "office")
+        var hits = 0
+        for (word in words) {
+            // Cut corners without dwelling; lift just across the diagonal key boundary.
+            val path = word.map { byChar.getValue(it) }.flatMapIndexed { i, key ->
+                when (i) {
+                    0 -> listOf(key.x to key.y)
+                    word.lastIndex -> listOf((key.x + .64f * key.w) to
+                        (key.y + (if (key.y > 2 * rowH) -.56f else .56f) * key.h))
+                    else -> listOf(word[i - 1], word[i + 1]).map {
+                        val next = byChar.getValue(it)
+                        val dx = next.x - key.x; val dy = next.y - key.y
+                        val cut = minOf(.24f, .55f * key.w / kotlin.math.hypot(dx, dy))
+                        (key.x + cut * dx) to (key.y + cut * dy)
+                    }
+                }
+            }
+            val result = decoder.decode(path.map { it.first }.toFloatArray(),
+                path.map { it.second }.toFloatArray(), path.size, 3)
+            if (word in result) hits++
+        }
+        assertTrue("rounded swipe top-3: $hits/${words.size}", hits >= 11)
+    }
+
     @Test fun cleanSwipesTop1() {
         val kc = keys(); val byC = kc.associateBy { it.ch }
         val dec = GlideDecoder(kc, vocab())

@@ -610,7 +610,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         if (cands.isEmpty()) return
         dropChip()
         val withForms = (cands.take(1) + suggest.contractionsOf(cands[0]) + cands.drop(1)).distinct().toMutableList()
-        suggest.otherSpelling(cands[0])?.let { withForms.remove(it); withForms.add(minOf(2, withForms.size), it) }
+        suggest.otherSpelling(cands[0], withForms.take(3))?.let { withForms.remove(it); withForms.add(minOf(2, withForms.size), it) }
         val shown = withForms.map { suggest.display(it, capFirst = shift == ShiftState.ON, allCaps = shift == ShiftState.LOCKED) }
         val word = shown[0]
         val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""

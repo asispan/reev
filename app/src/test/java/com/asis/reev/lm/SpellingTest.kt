@@ -27,7 +27,7 @@ class SpellingTest {
 
     @Test fun pickedSpellingSticks() {
         assertEquals("nahi", lex.spelling("nahi")); assertEquals("nahin", lex.spelling("nahin"))
-        assertEquals("nahin", lex.otherSpelling("nahi")); assertNull(lex.otherSpelling("kaam"))
+        assertEquals("nahin", lex.otherSpelling("nahi", listOf("nahi"))); assertNull(lex.otherSpelling("kaam", listOf("kaam")))
         assertEquals("nahi", lex.respelled("nahi", "nahin"))
         assertNull(lex.respelled("nahi", "nahi")); assertNull(lex.respelled("kaam", "karna")); assertNull(lex.respelled("to", "too"))
         lex.chosenSpellings["nahi"] = "nahin"
@@ -35,6 +35,20 @@ class SpellingTest {
         assertEquals("acha", lex.respelled("acha", "achha"))
         lex.chosenSpellings["acha"] = "achha"
         assertEquals("achha", lex.spelling("acha")); assertEquals("achha", lex.spelling("accha"))
+    }
+
+    @Test fun anotherSpellingIsAlwaysOffered() {
+        assertEquals("jaayega", lex.otherSpelling("jayega", listOf("jayega", "jayenge")))
+        assertEquals("jayega", lex.otherSpelling("jaayega", listOf("jaayega")))   // the way back from a longer choice
+        assertNull(lex.otherSpelling("jayega", listOf("jayega", "jayenge", "jaayega")))
+    }
+
+    @Test fun hinglishOffHidesChosenSpellings() {
+        lex.chosenSpellings["pani"] = "paani"
+        assertEquals("paani", lex.spelling("pani"))
+        lex.hinglish = false
+        assertEquals("pani", lex.spelling("pani")); assertNull(lex.otherSpelling("pani", listOf("pani")))
+        lex.hinglish = true; lex.chosenSpellings.clear()
     }
 
     @Test fun wordPairsFavourWhatFollows() {

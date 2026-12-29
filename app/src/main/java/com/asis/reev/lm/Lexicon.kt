@@ -114,13 +114,17 @@ class Lexicon(
         val key = spellingKey(w)
         val all = spellings[key] ?: return w
         if (w !in all) return w
-        chosenSpellings[key]?.takeIf { it in all }?.let { return it }
+        val usable = all.filter { !hidden(it) }   // turning Hinglish off must also hide a spelling chosen while it was on
+        chosenSpellings[key]?.takeIf { it in usable }?.let { return it }
         // The final n shows in the swipe, so without a choice nahi and nahin are written as swiped.
-        return if (key == "nahi") w else all.minWith(compareBy({ it.length }, { -uni[ids.getValue(it)] }))
+        return if (key == "nahi" || usable.isEmpty()) w else usable.minWith(compareBy({ it.length }, { -uni[ids.getValue(it)] }))
     }
 
-    /** Another spelling worth offering beside [w], for the one common pair that isn't about doubled letters. */
-    fun otherSpelling(w: String): String? = when (w) { "nahi" -> "nahin"; "nahin" -> "nahi"; else -> null }?.takeIf { it in ids && !hidden(it) }
+    /** The commonest other spelling of [w], so the user can always switch; null if [shown] already offers one. */
+    fun otherSpelling(w: String, shown: List<String>): String? {
+        val others = spellings[spellingKey(w)]?.takeIf { w in it }?.filter { it != w && !hidden(it) } ?: return null
+        return if (others.any { it in shown }) null else others.maxByOrNull { uni[ids.getValue(it)] }
+    }
 
     /** The key to remember [picked] under if it is another spelling of [shown], else null. */
     fun respelled(shown: String, picked: String): String? {

@@ -57,7 +57,7 @@ class Suggest(ctx: Context, loader: Executor) {
     fun hidden(w: String): Boolean = lex?.hidden(w) ?: false
     fun beyondEnglish(w: String): Boolean = lex?.beyondEnglish(w) ?: false
     fun spelling(w: String): String = lex?.spelling(w) ?: w
-    fun otherSpelling(w: String): String? = lex?.otherSpelling(w)
+    fun otherSpelling(w: String, shown: List<String>): String? = lex?.otherSpelling(w, shown)
     fun follows(prev: String?, w: String): Double = lex?.follows(prev, w) ?: 0.0
 
     /** The user swapped a swiped word for another spelling of it: write it that way from now on. */
@@ -100,8 +100,10 @@ class Suggest(ctx: Context, loader: Executor) {
 
         /** Deletes every word and spelling Reev has learned on this phone. */
         fun forgetAll(ctx: Context) {
-            ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE).edit().clear().apply()
-            ctx.getSharedPreferences(SPELLINGS, Context.MODE_PRIVATE).edit().clear().apply()
+            // Remove key by key: before Android 11, clear() doesn't notify the running keyboard, which would keep using them.
+            for (name in listOf("reev_words", SPELLINGS)) ctx.getSharedPreferences(name, Context.MODE_PRIVATE).let { p ->
+                p.edit().apply { p.all.keys.forEach { remove(it) } }.apply()
+            }
         }
     }
 }

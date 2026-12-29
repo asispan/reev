@@ -2,13 +2,13 @@ package com.asis.reev
 
 import android.content.Context
 import com.asis.reev.lm.Lexicon
-import java.util.concurrent.Executors
+import java.util.concurrent.Executor
 
 /**
  * Android wrapper around [Lexicon]: loads the language assets off the main thread and persists the
  * words the user teaches it. All language logic lives in Lexicon (unit-tested on the JVM).
  */
-class Suggest(ctx: Context) {
+class Suggest(ctx: Context, loader: Executor) {
     @Volatile private var lex: Lexicon? = null
     private val sp = ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE)
     private val prefs = Prefs(ctx)
@@ -19,7 +19,8 @@ class Suggest(ctx: Context) {
 
     init {
         sp.registerOnSharedPreferenceChangeListener(clearListener)
-        Executors.newSingleThreadExecutor().execute {
+        // Share the serial glide queue: the first swipe waits behind loading, never on the UI thread.
+        loader.execute {
             val a = ctx.assets
             val l = Lexicon(a.open("lexicon/words.tsv"), a.open("lexicon/bigrams.bin"), a.open("lexicon/contractions.tsv"))
             sp.all.forEach { (k, v) -> (v as? Int)?.let { l.learned[k] = it.toLong() } }
@@ -65,6 +66,10 @@ class Suggest(ctx: Context) {
     companion object {
         const val MAX_WORD = 24
         const val MAX_STORED = 2000
+        /** Words Reev has learned that aren't in its dictionary, most used first. */
+        fun learnedWords(ctx: Context): List<String> = ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE).all.entries
+            .map { it.key to ((it.value as? Int) ?: 0) }.sortedWith(compareBy({ -it.second }, { it.first })).map { it.first }
+
         /** Deletes every word Reev has learned on this phone. */
         fun forgetAll(ctx: Context) = ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE).edit().clear().apply()
     }

@@ -445,12 +445,9 @@ class KeyboardView(ctx: Context, private val pal: Palette) : View(ctx) {
                         // No retargeting on small slides: the key under the finger at touch-down is
                         // the one typed (finger roll used to flip taps onto the neighbouring key).
                         // A long slide from a letter in the QWERTY layer starts glide typing.
-                        for (h in 0 until e.historySize) t.add(e.getHistoricalX(i, h), e.getHistoricalY(i, h))
-                        t.add(x, y)
-                        val kw = t.key.r - t.key.l
-                        if (!t.gliding && glideEnabled && mode == KbMode.LETTERS && isLetterKey(t.key) &&
-                            hypot(x - t.x0, y - t.y0) > kw * 0.75f) {
-                            t.gliding = true
+                        val wasGliding = t.gliding
+                        trackGlide(t, e, i)
+                        if (!wasGliding && t.gliding) {
                             handler.removeCallbacks(longPressRunnable)
                             overlay?.hidePreview()
                             trailPath.reset(); trailPath.moveTo(t.xs[0], t.ys[0])
@@ -463,14 +460,29 @@ class KeyboardView(ctx: Context, private val pal: Palette) : View(ctx) {
                     else -> {}
                 }
             }
-            MotionEvent.ACTION_POINTER_UP -> {
-                val t = active
-                if (t != null && e.getPointerId(e.actionIndex) == t.id) release(true)
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
+                val t = active ?: return true
+                val i = e.actionIndex
+                if (e.getPointerId(i) != t.id) return true
+                // The last MOVE can be a key or more behind the actual lift on a fast flick.
+                if (!t.longPressed) trackGlide(t, e, i)
+                release(true)
             }
-            MotionEvent.ACTION_UP -> release(true)
             MotionEvent.ACTION_CANCEL -> release(false)
         }
         return true
+    }
+
+    private fun trackGlide(t: Touch, e: MotionEvent, i: Int) {
+        if (!glideEnabled || mode != KbMode.LETTERS || !isLetterKey(t.key)) return
+        val first = t.n
+        for (h in 0 until e.historySize) t.add(e.getHistoricalX(i, h), e.getHistoricalY(i, h))
+        t.add(e.getX(i), e.getY(i))
+        // A quick out-and-back may cross the threshold only in a batched sample.
+        if (!t.gliding) {
+            val threshold = (t.key.r - t.key.l) * .75f
+            t.gliding = (first until t.n).any { hypot(t.xs[it] - t.x0, t.ys[it] - t.y0) > threshold }
+        }
     }
 
     override fun onDetachedFromWindow() {

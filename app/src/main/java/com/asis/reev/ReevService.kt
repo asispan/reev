@@ -42,13 +42,9 @@ import com.asis.reev.ui.VoicePanel
 import com.asis.reev.delivery.Delivery
 import com.asis.reev.history.HistoryStore
 import com.asis.reev.mode.DeliveryAction
-import com.asis.reev.mode.Mode
-import com.asis.reev.mode.ModeStore
 import com.asis.reev.polish.CursorContext
 import com.asis.reev.polish.DictationPolish
-import com.asis.reev.transform.Llm
-import com.asis.reev.transform.Local
-import com.asis.reev.transform.Transformer
+import com.asis.reev.stt.TextCleanup
 import android.os.SystemClock
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -60,7 +56,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     private lateinit var prefs: Prefs
     private lateinit var suggest: Suggest
-    private lateinit var modeStore: ModeStore
     private lateinit var history: HistoryStore
     private lateinit var clips: ClipStore
     private val main = Handler(Looper.getMainLooper())
@@ -88,7 +83,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     // glide typing
     private val glideExec = java.util.concurrent.Executors.newSingleThreadExecutor()
-    @Volatile private var glideDecoder: com.asis.reev.glide.GlideDecoder? = null
+    // Created and reused only on glideExec, keyed by layout and language.
+    private var glideDecoder: com.asis.reev.glide.GlideDecoder? = null
     private var glideLayoutKey = ""
     private var glideWord: String? = null          // last glided word, as committed
     private var glideAlts: List<String> = emptyList()
@@ -104,13 +100,12 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        modeStore = ModeStore(this)
         history = HistoryStore(this)
         clips = ClipStore.get(this)
         clips.onChange = { onClipsChanged() }
         clipboardManager?.addPrimaryClipChangedListener(clipListener)
         prefs.sp.registerOnSharedPreferenceChangeListener(themeListener)
-        suggest = Suggest(this)
+        suggest = Suggest(this, glideExec)
         Engines.warm(this, prefs.engine)
     }
 
@@ -175,7 +170,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     private fun applyHinglish() {
         val on = prefs.hinglish
         suggest.setHinglish(on)
-        if (on != hinglishApplied) { hinglishApplied = on; glideDecoder = null }   // the decoder caches the glide vocabulary
+        hinglishApplied = on
     }
 
     /** Runs on every focus change, also while the keyboard is hidden, when [sensitive] is out of date. */
@@ -231,10 +226,16 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         }
         if (!restarting) topBar.suggestions = emptyList()   // they belong to the previous text box
         lastCorrection = null; autoSpaced = false
-        if (this::voice.isInitialized) voice.modeLabel = modeStore.resolve(info.packageName, prefs.modeOverride).takeIf { !it.fallback }?.name.orEmpty()
         clearGlide()
         updateShift(); updateSuggestions()
         captureClip()   // copied while the keyboard process wasn't running
+        // Precompute templates after layout rather than delaying the first word at lift.
+        val gen = inputGen
+        keyboard.post {
+            if (gen == inputGen && !sensitive && keyboard.glideEnabled && !glideExec.isShutdown) {
+                withGlideDecoder { }
+            }
+        }
     }
 
     private fun clearGlide() { glideWord = null; glideAlts = emptyList(); afterGlide = false }
@@ -247,6 +248,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        inputGen++ // Discard outstanding swipes even if no new editor has opened yet.
         cancelVoice()
         overlay.hidePopup(); overlay.hidePreview()
     }
@@ -501,6 +503,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     }
 
     override fun onDeleteWord() {
+        clearGlide()
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
         if (before.isEmpty()) return
@@ -512,6 +515,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     }
 
     override fun onEnter() {
+        clearGlide()
         val ic = currentInputConnection ?: return
         val ei = currentInputEditorInfo
         val action = (ei?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
@@ -566,20 +570,28 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         return suggest.letterPrior(w)
     }
 
-    override fun onGlide(xs: FloatArray, ys: FloatArray, n: Int) {
-        val cx = xs.copyOf(n); val cy = ys.copyOf(n)
-        val layoutKey = "${keyboard.width}x${keyboard.height}:${keyboard.showSwitchKey}"
-        val centers = if (layoutKey != glideLayoutKey || glideDecoder == null) keyboard.letterCenters() else null
-        val shift = keyboard.shift
-        val gen = inputGen
+    private fun withGlideDecoder(action: (com.asis.reev.glide.GlideDecoder) -> Unit) {
+        val layoutKey = "${keyboard.width}x${keyboard.height}:${keyboard.showSwitchKey}:$hinglishApplied"
+        val centers = keyboard.letterCenters()
+        if (centers.isEmpty()) return
         glideExec.execute {
-            if (centers != null) {
-                if (!suggest.ready || centers.isEmpty()) return@execute
+            if (!suggest.ready) return@execute
+            if (layoutKey != glideLayoutKey || glideDecoder == null) {
                 glideDecoder = com.asis.reev.glide.GlideDecoder(centers, suggest.glideVocab())
                 glideLayoutKey = layoutKey
             }
+            glideDecoder?.let(action)
+        }
+    }
+
+    override fun onGlide(xs: FloatArray, ys: FloatArray, n: Int) {
+        if (sensitive) return
+        val cx = xs.copyOf(n); val cy = ys.copyOf(n)
+        val shift = keyboard.shift
+        val gen = inputGen
+        withGlideDecoder { decoder ->
             val t0 = System.currentTimeMillis()
-            val cands = glideDecoder?.decode(cx, cy, n, 5) ?: emptyList()
+            val cands = decoder.decode(cx, cy, n, 5)
             if (BuildConfig.DEBUG) android.util.Log.d("ReevGlide", "decoded $n pts in ${System.currentTimeMillis() - t0} ms, ${cands.size} candidates")
             main.post { if (gen == inputGen && !sensitive) commitGlide(cands, shift) }
         }
@@ -776,6 +788,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     // ---------------- EmojiView.Listener ----------------
     override fun onEmoji(e: String) {
+        clearGlide()
         commit(e)
         val rec = (listOf(e) + prefs.recentEmoji.split(' ').filter { it.isNotEmpty() && it != e }).take(32)
         prefs.recentEmoji = rec.joinToString(" ")
@@ -789,7 +802,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     // A dictation is bound to one editor field for its whole life. sessionId guards every callback;
     // the field snapshot decides whether the finished text may be committed or has to be copied.
 
-    private var sessionMode: Mode = Mode.builtIns().first()
     private var sessionCtx: CursorContext = CursorContext.EMPTY
     private var sessionPkg: String = ""
     private var sessionFieldId: Int = 0
@@ -800,15 +812,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     private var outcome: FinalOnce? = null
     private var resetRunnable: Runnable? = null
     private val transformExec: ExecutorService = Executors.newSingleThreadExecutor()
-    @Volatile private var transformer: Transformer? = null
-
-    /** Chosen per utterance: the LLM only when a mode has a prompt and an endpoint is configured. */
-    private fun transformerFor(mode: Mode): Transformer {
-        val cfg = if (prefs.aiKey.isNotEmpty() && prefs.aiModel.isNotEmpty() && mode.prompt.isNotBlank()) Llm(prefs) else Local()
-        transformer = cfg
-        return cfg
-    }
-
     /** Text either side of the caret, read once per dictation. Empty in password fields. */
     private fun cursorContext(): CursorContext {
         if (sensitive) return CursorContext.EMPTY
@@ -830,7 +833,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         sessionPkg = info?.packageName ?: ""
         sessionFieldId = info?.fieldId ?: 0
         sessionSensitive = sensitive
-        sessionMode = modeStore.resolve(sessionPkg, prefs.modeOverride)
         sessionCtx = cursorContext()
         sessionStartedAt = SystemClock.elapsedRealtime()
         topBar.transcript = ""; topBar.status = "Listening…"; topBar.transcriptPending = true
@@ -914,7 +916,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
     private fun cancelVoice() {
         stopMic()
-        transformer?.abort()
         session?.cancel(); session = null
         sessionId++
         finalTimeout?.let { main.removeCallbacks(it) }
@@ -958,27 +959,21 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         topBar.transcriptPending = false
         if (raw.isBlank()) { failSession(id, if (peakLevel < 0.08f) "Mic seems silent - is another app using it?" else "Didn't catch that"); return }
 
-        val mode = sessionMode
         val ctx = sessionCtx
         val appLabel = appName(sessionPkg)
         val duration = SystemClock.elapsedRealtime() - sessionStartedAt
-        // Raw text is stored before any rewrite, so a crash or a bad endpoint can only cost the polish.
-        val entry = history.add(sessionPkg, mode.name, prefs.engine.short, duration, raw)
+        // Store raw text before on-device cleanup.
+        val entry = history.add(sessionPkg, "Default mode", prefs.engineShort, duration, raw)
 
-        val tr = transformerFor(mode)
         transformExec.execute {
-            val polished = runCatching { tr.transform(raw, mode.prompt, ctx, prefs.removeFillers) { id != sessionId } }
+            val polished = runCatching { TextCleanup.clean(raw, prefs.removeFillers) }
                 .getOrDefault(raw)
-            val aiFallback = tr.lastError
-            val sawFieldText = (tr as? Llm)?.usedFieldContext == true
-            main.post { completeDelivery(id, entry, polished, mode, ctx, appLabel, aiFallback, sawFieldText) }
+            main.post { completeDelivery(id, entry, polished, ctx, appLabel) }
         }
     }
 
     private fun completeDelivery(
-        id: Int, entry: HistoryStore.Entry?, polished: String, mode: Mode, ctx: CursorContext, appLabel: String,
-        aiFallback: String? = null,
-        sawFieldText: Boolean = false,
+        id: Int, entry: HistoryStore.Entry?, polished: String, ctx: CursorContext, appLabel: String,
     ) {
         // A stale session still lands in history, it just must not touch the new editor.
         val text0 = if (polished.isBlank()) entry?.raw.orEmpty() else polished
@@ -991,45 +986,36 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
 
         val sameEditor = currentInputEditorInfo?.packageName == sessionPkg &&
             (currentInputEditorInfo?.fieldId ?: 0) == sessionFieldId
-        // The field changed under the dictation, or "history only" with history switched off:
-        // copy rather than insert into the wrong place or drop the text.
-        val action = when {
-            !sameEditor -> DeliveryAction.COPY
-            mode.action == DeliveryAction.HISTORY_ONLY && !history.enabled -> DeliveryAction.COPY
-            // The AI rewrite saw untrusted field text: insert for review, never auto-send.
-            else -> Delivery.guardAutoSend(mode.action, sawFieldText)
-        }
+        val action = if (sameEditor) DeliveryAction.INSERT else DeliveryAction.COPY
         val targetSensitive = if (sameEditor) sensitive else sessionSensitive
         val result = Delivery.perform(this, currentInputConnection, finalText, action, currentInputEditorInfo, targetSensitive)
 
-        val fallbackSuffix = if (aiFallback != null) " (AI fallback: $aiFallback)" else ""
         when (result) {
             Delivery.Result.SENT, Delivery.Result.INSERTED -> {
                 entry?.let { history.update(it, finalText, HistoryStore.Entry.Status.DONE) }
                 voice.insertedIn = appLabel
-                voice.hint = aiFallback?.let { "AI rewrite failed: $it" }
+                voice.hint = null
                 prefs.practiced = true
                 voice.state = VoicePanel.State.INSERTED
-                topBar.status = "Inserted in $appLabel$fallbackSuffix"
-                val ends = finalText.trimEnd().lastOrNull()?.let { it == '.' || it == '!' || it == '?' } == true
+                topBar.status = "Inserted in $appLabel"
+                val ends = finalText.trimEnd().lastOrNull()?.let { it in CursorContext.SENTENCE_ENDS } == true
                 if (ends && prefs.autoCap && this::keyboard.isInitialized && keyboard.shift != ShiftState.LOCKED) keyboard.shift = ShiftState.ON
                 else updateShift()
             }
             Delivery.Result.COPIED -> {
                 entry?.let { history.update(it, finalText, HistoryStore.Entry.Status.COPIED) }
                 voice.insertedIn = "clipboard"
-                voice.hint = aiFallback?.let { "AI rewrite failed: $it" }
+                voice.hint = null
                 voice.state = VoicePanel.State.INSERTED
                 // Status line and screen reader only: a keyboard draws nothing outside its own window.
-                topBar.status = (if (!sameEditor) "Copied to clipboard - the field changed" else "Copied to clipboard") + fallbackSuffix
+                topBar.status = (if (!sameEditor) "Copied to clipboard - the field changed" else "Copied to clipboard")
                 say(topBar.status)
             }
             Delivery.Result.HISTORY_ONLY -> {
                 entry?.let { history.update(it, finalText, HistoryStore.Entry.Status.DONE) }
-                voice.hint = aiFallback?.let { "AI rewrite failed: $it" }
+                voice.hint = null
                 voice.state = VoicePanel.State.IDLE
-                topBar.status = "Saved to history$fallbackSuffix"
-                if (aiFallback != null) say(topBar.status)
+                topBar.status = "Saved to history"
             }
             Delivery.Result.FAILED -> {
                 entry?.let { history.update(it, finalText, HistoryStore.Entry.Status.FAILED) }
@@ -1044,16 +1030,6 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
                 if (returnToKeys) showKeys()
             }
         }.also { main.postDelayed(it, 1_100) }
-    }
-
-    override fun onModeTap() {
-        val modes = modeStore.all()
-        val current = modeStore.resolve(currentInputEditorInfo?.packageName, prefs.modeOverride).id
-        val next = modes[(modes.indexOfFirst { it.id == current } + 1) % modes.size]
-        prefs.modeOverride = if (next.fallback) null else next.id
-        voice.modeLabel = if (next.fallback) "" else next.name
-        say("Mode, ${next.name}")
-        if (voice.talkEnabled) voice.hint = null   // otherwise it is the setup pill
     }
 
     /**
@@ -1079,7 +1055,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
     /** Pill label: the action plus its cost (download size, computed as in SettingsActivity). VoicePanel appends the "›". */
     private fun setupPill(): String {
         if (prefs.engine != Engine.LOCAL) return setupAction()
-        val mb = com.asis.reev.stt.LocalModel.from(prefs.localModel).files.sumOf { it.size } / 1_000_000
+        val mb = com.asis.reev.stt.LocalModel.from(prefs.localModel).downloadMb
         return "${setupAction()} · $mb MB, Wi-Fi"
     }
 

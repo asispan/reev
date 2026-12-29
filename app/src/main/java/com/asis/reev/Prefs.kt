@@ -2,10 +2,12 @@ package com.asis.reev
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.asis.reev.stt.LocalLang
+import com.asis.reev.stt.LocalModel
 
-/** Engine ids. LOCAL runs NVIDIA Parakeet on-device via sherpa-onnx. */
+/** Engine ids. LOCAL runs the on-device model picked in [Prefs.localModel]. */
 enum class Engine(val id: String, val title: String, val short: String) {
-    LOCAL("local", "NVIDIA Parakeet (on-device)", "Parakeet"),
+    LOCAL("local", "On-device model", "On-device"),
     ELEVENLABS("elevenlabs", "ElevenLabs Scribe", "ElevenLabs"),
     SARVAM("sarvam", "Sarvam", "Sarvam"),
     SMALLEST("smallest", "Smallest AI Pulse", "Smallest"),
@@ -106,6 +108,18 @@ class Prefs(ctx: Context) {
     var localModel: String
         get() = sp.getString("local_model", "parakeet-ultra") ?: "parakeet-ultra"
         set(v) = sp.edit().putString("local_model", v).apply()
+
+    /** Language spoken to the on-device model; only for models that need to be told (see [LocalModel.langs]). */
+    var localLang: String?
+        get() = sp.getString("local_lang", null)
+        set(v) = sp.edit().putString("local_lang", v).apply()
+
+    /** The on-device model in use, with its language. The language is null for models that work it out themselves. */
+    val localChoice: Pair<LocalModel, LocalLang?>
+        get() = LocalModel.from(localModel).let { m -> m to (m.langs.firstOrNull { it.code == localLang } ?: m.langs.firstOrNull()) }
+
+    /** Short name of the engine in use, for the history list. */
+    val engineShort: String get() = if (engine == Engine.LOCAL) LocalModel.from(localModel).short else engine.short
 
     /** "system" | "light" | "dark" */
     var theme: String

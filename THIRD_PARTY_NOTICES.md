@@ -54,9 +54,16 @@ Derived from Unicode `emoji-test.txt`, Version 18.0 (<https://www.unicode.org/Pu
 
 ---
 
+## TinyASR library (bundled, compiled into `libreev_tinyasr.so`)
+
+- **tinyasr** (<https://github.com/dkaraush/tinyasr>), commit `39021c5372df3d311c9968583c60331e03ab097b`, unmodified. Licence: GNU GPL v3.0 or later ([`licenses/GPL-3.0.txt`](licenses/GPL-3.0.txt)). Section 13 of the GPL allows combining it with Reev's AGPL-3.0 code. `tools/build_tinyasr.sh` builds it from that commit together with Reev's bridge, `app/src/main/cpp/tinyasr_jni.c`.
+
+---
+
 ## Speech models (downloaded at runtime, not bundled)
 
 Reev downloads these directly from Hugging Face, pinned to a fixed commit and checked against a SHA-256 for every file. Reev doesn't redistribute them.
 
 - **Parakeet Ultra** by Moondream (<https://huggingface.co/moondream/parakeet-ultra>), a further-trained version of NVIDIA `parakeet-tdt-0.6b-v3`. Licence: CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>). Changes: converted to ONNX and int8-quantised by `mldecode` (<https://huggingface.co/mldecode/parakeet-ultra-onnx-int8>).
 - **NVIDIA Parakeet TDT 0.6B v2** by NVIDIA (<https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2>). Licence: CC BY 4.0. Changes: exported to ONNX and int8-quantised for sherpa-onnx by `csukuangfj` (<https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8>).
+- **TinyASR language packs** (<https://huggingface.co/TelegramMessenger/TinyASR>). Licence: GNU GPL v3.0. Trained mainly on YODAS v3 (<https://huggingface.co/datasets/espnet/yodas3>, CC BY 3.0). Each pack comes with the Silero speech detector (<https://github.com/snakers4/silero-vad>, MIT).

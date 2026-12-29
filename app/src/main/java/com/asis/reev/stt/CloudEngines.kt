@@ -142,13 +142,18 @@ object Engines {
     fun create(ctx: Context, e: Engine): SttEngine {
         val p = Prefs(ctx)
         return when (e) {
-            Engine.LOCAL -> LocalParakeet(ctx.applicationContext, LocalModel.from(p.sp.getString("local_model", null)))
+            Engine.LOCAL -> p.localChoice.let { (m, lang) ->
+                if (lang == null) LocalParakeet(ctx.applicationContext, m) else LocalTiny(ctx.applicationContext, m, lang.code)
+            }
             Engine.ELEVENLABS -> ElevenLabsStt(p.apiKey(e))
             Engine.CARTESIA -> CartesiaStt(p.apiKey(e))
             Engine.SMALLEST -> SmallestStt(p.apiKey(e))
             Engine.SARVAM -> SarvamStt(p.apiKey(e))
         }
     }
+
+    /** Frees whichever on-device model is in memory. Call before switching to another one or deleting it. */
+    fun releaseLocal() { LocalParakeet.release(); LocalTiny.release() }
 
     fun warm(ctx: Context, e: Engine) { runCatching { create(ctx, e).let { if (it.notReadyReason() == null) it.warmUp() } } }
 }

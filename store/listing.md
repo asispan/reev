@@ -10,7 +10,7 @@ Hold to talk, let go and it's typed. On-device dictation in your keyboard.
 Reev is a keyboard with a voice mode built in. Hold the mic, talk, let go, and your words appear wherever you're typing. It works in any app, and it never draws over other apps.
 
 PRIVATE BY DESIGN
-• On-device speech recognition. NVIDIA Parakeet runs on your phone, so your voice never leaves it. Works offline.
+• On-device speech recognition. Choose Parakeet or download a smaller TinyASR language pack. Both run offline on your phone.
 • No account, no analytics, no ads, no servers of ours.
 • Lives only inside the keyboard. Reev never asks for "display over other apps", so it doesn't trip the overlay protections in banking and payment apps.
 
@@ -31,6 +31,6 @@ Filler words like "um" and "uh" are removed, and capitalisation and punctuation 
 
 PERMISSIONS
 • Microphone: only during a dictation you start (hold to talk, or tap to lock). Never in password fields.
-• Internet: to download the on-device model once, and for cloud engines if you choose one.
+• Internet: to download the models you choose, and for cloud engines if you use one.
 
 Open source: github.com/asispan/reev

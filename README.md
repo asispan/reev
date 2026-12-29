@@ -100,6 +100,7 @@ No floating bubbles, overlays or toasts. Reev never draws outside its own keyboa
 |---|---|---|---|
 | 🟣 | **Parakeet Ultra** *(default)* | on-device · offline | Moondream's upgrade of NVIDIA `parakeet-tdt-0.6b-v3`, int8 via sherpa-onnx |
 | 🟣 | NVIDIA Parakeet TDT 0.6B v2 | on-device · offline | `parakeet-tdt-0.6b-v2`, int8 via sherpa-onnx |
+| 🟣 | TinyASR language packs | on-device · offline | Hindi + English, Marathi, Urdu, Bengali, Odia, Tamil, Telugu, Kannada, Russian, Spanish, French, German and more; 33-41 MB per pack |
 | ⚫ | ElevenLabs | realtime WebSocket | `scribe_v2_realtime` |
 | ⚫ | Cartesia | realtime WebSocket | `ink-2` |
 | ⚫ | Smallest AI | realtime WebSocket | `pulse` |
@@ -141,6 +142,7 @@ Real-mic check (audio played from a speaker into the phone's mic): Parakeet Ultr
 ```bash
 # JDK 21 · Android SDK 36 · AGP 9.5 · Gradle 9.9
 ./tools/fetch_deps.sh        # one-time: sherpa-onnx AAR → app/libs (pinned + SHA-256 checked)
+./tools/build_tinyasr.sh     # one-time: TinyASR for both ABIs (needs rustup + the Android NDK)
 ./gradlew assembleDebug      # or: ./tools/deploy.sh to build + install over USB
 
 # release builds need your own upload key; they refuse to fall back to the debug key
@@ -174,7 +176,7 @@ It's built on one. Parakeet Ultra is Moondream's further-trained version of NVID
 <details>
 <summary><b>Does my voice leave the phone?</b></summary>
 <br>
-Not with the Parakeet engines; they're fully offline. With a cloud engine, audio streams directly from your phone to the provider you picked. There's no Reev server in between.
+Not with the on-device engines (Parakeet, TinyASR); they're fully offline. With a cloud engine, audio streams directly from your phone to the provider you picked. There's no Reev server in between.
 </details>
 
 <details>
@@ -198,7 +200,8 @@ Android 8.0+ phones on arm64 or armv7. On-device dictation works best on recent 
 ## Honest limitations
 
 - Parakeet isn't a streaming model. Live text comes from re-decoding the growing buffer every 0.7 s, which costs battery on long dictations. Reev doesn't use the phone's NPU yet.
-- English only (with optional Hinglish suggestions); no other languages yet.
+- Typing is English only (with optional Hinglish suggestions). Dictation in other languages needs a TinyASR pack or a cloud engine.
+- TinyASR's Hindi + English pack writes Hindi in Devanagari, not in Roman letters, and got roughly one word in five wrong on two Hinglish test sets (18-22% word error rate, counting spelling differences). It was measured on a Mac, not yet on a phone. The other packs haven't been tested by Reev.
 - Cloud engines use your own long-lived provider key on the device. There's no token broker, by design (no Reev server).
 - The benchmark is from a single phone; there's no automated on-device performance suite yet.
 - Emoji come without skin-tone variants for now.
@@ -212,6 +215,7 @@ Ideas for dictation polish (keeping the model warm, removing fillers, detecting 
 - Glide typing decoder: adapted from [FlorisBoard](https://github.com/florisboard/florisboard)'s statistical classifier and [AnySoftKeyboard](https://github.com/AnySoftKeyboard/AnySoftKeyboard/pull/1870) (Apache-2.0), using the SHARK2 shape + location method
 - [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) by Moondream (CC-BY-4.0); int8 ONNX export by `mldecode`
 - [NVIDIA Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (CC-BY-4.0)
+- [TinyASR](https://github.com/dkaraush/tinyasr) library (GPL-3.0-or-later) and [language packs](https://huggingface.co/TelegramMessenger/TinyASR) (GPL-3.0)
 - Word frequencies: [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC-BY-SA-4.0)
 - Everyday English sentences: [Tatoeba](https://tatoeba.org) (CC-BY 2.0 FR), for contractions and word-pair context
 - Hinglish vocabulary and word pairs: [Hinglish Everyday Conversations 1M](https://huggingface.co/datasets/Abhishekcr448/Hinglish-Everyday-Conversations-1M) by Abhishek Khatri (MIT; synthetic GPT-4o-mini conversations)

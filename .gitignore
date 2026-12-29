@@ -28,3 +28,4 @@ google-services.json
 *service-account*.json
 *credentials*.json
 shared_prefs/
+app/src/main/jniLibs/

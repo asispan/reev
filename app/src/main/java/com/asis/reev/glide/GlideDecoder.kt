@@ -12,181 +12,139 @@
  * Unless required by applicable law or agreed to in writing, software distributed under the License is
  * distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *
- * Modified for Reev, 2026: ported to a dependency-free Kotlin class (no Android/FlorisBoard types),
- * reworked key-centre geometry, pruning and scoring constants for Reev's layout and vocabulary.
+ * Modified for Reev, 2026: Kotlin port; replaced rigid scoring with elastic template matching.
  */
 package com.asis.reev.glide
 
-import kotlin.math.PI
+import java.util.PriorityQueue
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.ln
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sqrt
 
 /** Centre of a letter key in keyboard-view pixels. */
 data class KeyCenter(val ch: Char, val x: Float, val y: Float, val w: Float, val h: Float)
 
-class GlideDecoder(
-    keys: List<KeyCenter>,
-    /** Vocabulary: lowercase a–z words with raw corpus frequency. */
-    words: List<Pair<String, Long>>,
-) {
-    companion object {
-        private const val SAMPLING_POINTS = 200
-        private const val SHAPE_STD = 22.08f
-        private const val LOCATION_STD = 0.5109f
-        private const val PRUNING_LENGTH_THRESHOLD = 8.42f
+class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>) {
+    private companion object {
+        const val SAMPLES = 32
+        const val BAND = 4
+        const val FINALISTS = 64
     }
 
-    private val keyByChar = keys.associateBy { it.ch }
-    private val keyList = keys
-    private val radius = keys.minOf { min(it.w, it.h) }
-
-    /** (first, last) letter → candidate words. */
-    private val tree = HashMap<Long, ArrayList<String>>()
-    private val freqScore = HashMap<String, Float>()
-    private val idealLength = HashMap<String, Float>()
+    // Measure errors in key pitches: vertical misses are larger on tall portrait keys.
+    private val width = keys.first().w
+    private val height = keys.first().h
+    private val centers = keys.associate { it.ch to (it.x / width to it.y / height) }
+    private class Template(val word: String, val path: FloatArray, val length: Float, val prior: Float)
+    private val buckets = Array(26 * 26) { ArrayList<Template>() }
 
     init {
-        val maxF = words.maxOfOrNull { it.second }?.coerceAtLeast(2) ?: 2
-        val lnMax = ln(maxF.toDouble())
-        for ((w, f) in words) {
-            if (w.length < 2 || w.any { it !in 'a'..'z' }) continue
-            tree.getOrPut(pairKey(w.first(), w.last())) { ArrayList() }.add(w)
-            // log-scaled 0..255 frequency (same scale FlorisBoard's model uses)
-            freqScore[w] = (255.0 * ln(f.coerceAtLeast(2).toDouble()) / lnMax).toFloat().coerceAtLeast(1f)
+        for ((word, frequency) in words) {
+            if (word.length < 2 || word.any { it !in 'a'..'z' || it !in centers }) continue
+            val path = FloatArray(word.length * 2)
+            for ((i, c) in word.withIndex()) {
+                val key = centers.getValue(c)
+                path[2 * i] = key.first
+                path[2 * i + 1] = key.second
+            }
+            val length = length(path)
+            if (length == 0f) continue
+            val prior = .045f * ln(frequency.coerceAtLeast(1).toFloat())
+            buckets[(word.first() - 'a') * 26 + (word.last() - 'a')].add(
+                Template(word, sample(path, length), length, prior))
         }
     }
 
-    private fun pairKey(a: Char, b: Char) = (a.code.toLong() shl 16) or b.code.toLong()
+    private class Scored(val template: Template, val cost: Float, val bias: Float)
 
-    /** Returns up to [max] words, best first. Points are in the same coordinate space as the keys. */
+    /** Soft endpoints, cheap whole-path pruning, then elastic matching of the best shapes. */
     fun decode(xs: FloatArray, ys: FloatArray, n: Int, max: Int = 5): List<String> {
-        if (n < 2) return emptyList()
-        val user = Gesture(); for (i in 0 until n) user.add(xs[i], ys[i])
-        val startKeys = nearest(user.firstX(), user.firstY(), 2)
-        val endKeys = nearest(user.lastX(), user.lastY(), 2)
-        val candidates = ArrayList<String>()
-        for (s in startKeys) for (e in endKeys) tree[pairKey(s, e)]?.let { candidates.addAll(it) }
-        if (candidates.isEmpty()) return emptyList()
-
-        val userLen = user.length()
-        val userRes = user.resample(SAMPLING_POINTS)
-        val userNorm = userRes.normalizeByBoxSide()
-
-        val best = ArrayList<Pair<String, Double>>()
-        val nearStart = startKeys[0]; val nearEnd = endKeys[0]
-        for (word in candidates) {
-            val ideals = idealGestures(word)
-            val len = idealLength.getOrPut(word) { ideals[0].length() }
-            if (abs(userLen - len) > PRUNING_LENGTH_THRESHOLD * radius) continue
-            var wordBest = Double.NEGATIVE_INFINITY
-            for (ideal in ideals) {
-                val res = ideal.resample(SAMPLING_POINTS)
-                val norm = res.normalizeByBoxSide()
-                val shape = shapeDistance(norm, userNorm)
-                val loc = locationDistance(res, userRes)
-                val lp = logGauss(shape, SHAPE_STD) + logGauss(loc, LOCATION_STD * radius) +
-                    ln((freqScore[word] ?: 1f).toDouble())
-                if (lp > wordBest) wordBest = lp
+        if (n < 2 || max <= 0) return emptyList()
+        val points = FloatArray(n * 2)
+        for (i in 0 until n) {
+            points[2 * i] = xs[i] / width
+            points[2 * i + 1] = ys[i] / height
+        }
+        val length = length(points)
+        if (length <= 0f) return emptyList()
+        val trace = sample(points, length)
+        val shortlist = PriorityQueue<Scored>(compareByDescending { it.cost })
+        val limit = maxOf(max, FINALISTS)
+        for ((first, start) in centers) {
+            val down = distance(trace[0] - start.first, trace[1] - start.second)
+            if (down > 2.25f) continue
+            for ((last, end) in centers) {
+                val up = distance(trace[trace.size - 2] - end.first, trace.last() - end.second)
+                if (up > 2.89f) continue
+                for (candidate in buckets[(first - 'a') * 26 + (last - 'a')]) {
+                    val delta = abs(length - candidate.length)
+                    if (delta > 3f + .55f * candidate.length) continue
+                    val bias = .29f * down + .17f * up - candidate.prior
+                    var error = 0f
+                    for (i in trace.indices step 4) error += squaredError(trace, i, candidate.path, i)
+                    val cost = error * 2 / SAMPLES + bias
+                    if (shortlist.size >= limit) {
+                        if (cost >= shortlist.peek().cost) continue
+                        shortlist.remove()
+                    }
+                    shortlist.add(Scored(candidate, cost, bias))
+                }
             }
-            // Lifting the finger on a key is a strong signal: favour words that start/end on the nearest key.
-            if (word.first() == nearStart) wordBest += 0.4
-            if (word.last() == nearEnd) wordBest += 0.8
-            if (wordBest > Double.NEGATIVE_INFINITY) best += word to wordBest
         }
-        return best.sortedByDescending { it.second }.take(max).map { it.first }
+        val row = FloatArray(SAMPLES + 1)
+        return shortlist.map { it.template.word to (it.bias + elastic(trace, it.template.path, row)) }
+            .sortedBy { it.second }.take(max).map { it.first }
     }
 
-    private fun nearest(x: Float, y: Float, k: Int): List<Char> =
-        keyList.sortedBy { (it.x - x) * (it.x - x) + (it.y - y) * (it.y - y) }.take(k).map { it.ch }
-
-    private fun idealGestures(word: String): List<Gesture> {
-        val g = Gesture(); val loops = Gesture()
-        var prev = '\u0000'; var hasLoops = false
-        for (c in word) {
-            val k = keyByChar[c] ?: continue
-            if (c == prev) {
-                // small loop on doubled letters (pool vs poll)
-                loops.add(k.x + k.w / 4, k.y + k.h / 4); loops.add(k.x + k.w / 4, k.y - k.h / 4)
-                loops.add(k.x - k.w / 4, k.y - k.h / 4); loops.add(k.x - k.w / 4, k.y + k.h / 4)
-                hasLoops = true
-                g.add(k.x, k.y)
-            } else { g.add(k.x, k.y); loops.add(k.x, k.y) }
-            prev = c
-        }
-        return if (hasLoops) listOf(g, loops) else listOf(g)
-    }
-
-    private fun logGauss(v: Float, std: Float): Double {
-        val z = v / std
-        return -ln(std * sqrt(2 * PI)) - 0.5 * z * z
-    }
-
-    private fun locationDistance(a: Gesture, b: Gesture): Float {
-        var t = 0f
-        for (i in 0 until SAMPLING_POINTS) t += abs(a.x(i) - b.x(i)) + abs(a.y(i) - b.y(i))
-        return t / SAMPLING_POINTS / 2
-    }
-
-    private fun shapeDistance(a: Gesture, b: Gesture): Float {
-        var t = 0f
-        for (i in 0 until SAMPLING_POINTS) {
-            val dx = a.x(i) - b.x(i); val dy = a.y(i) - b.y(i); t += sqrt(dx * dx + dy * dy)
-        }
-        return t
-    }
-
-    private class Gesture {
-        private var xs = FloatArray(64); private var ys = FloatArray(64); var size = 0
-        fun add(x: Float, y: Float) {
-            if (size == xs.size) { xs = xs.copyOf(size * 2); ys = ys.copyOf(size * 2) }
-            xs[size] = x; ys[size] = y; size++
-        }
-        fun x(i: Int) = if (size == 0) 0f else xs[min(i, size - 1)]
-        fun y(i: Int) = if (size == 0) 0f else ys[min(i, size - 1)]
-        fun firstX() = xs[0]; fun firstY() = ys[0]
-        fun lastX() = xs[size - 1]; fun lastY() = ys[size - 1]
-        fun length(): Float {
-            var l = 0f
-            for (i in 1 until size) { val dx = xs[i] - xs[i - 1]; val dy = ys[i] - ys[i - 1]; l += sqrt(dx * dx + dy * dy) }
-            return l
-        }
-
-        /** Evenly re-sample along the path to exactly [n] points. */
-        fun resample(n: Int): Gesture {
-            val out = Gesture()
-            val total = length()
-            if (size == 1 || total <= 0f) { repeat(n) { out.add(xs[0], ys[0]) }; return out }
-            val step = total / (n - 1)
-            out.add(xs[0], ys[0])
-            var acc = 0f
-            var px = xs[0]; var py = ys[0]
-            var i = 1
-            while (i < size && out.size < n) {
-                val dx = xs[i] - px; val dy = ys[i] - py
-                val d = sqrt(dx * dx + dy * dy)
-                if (acc + d >= step && d > 0f) {
-                    val t = (step - acc) / d
-                    val nx = px + t * dx; val ny = py + t * dy
-                    out.add(nx, ny)
-                    px = nx; py = ny; acc = 0f
-                } else { acc += d; px = xs[i]; py = ys[i]; i++ }
+    // Clipping one corner displaces every later turn in a rigid comparison. Banded dynamic
+    // time warping lets turns line up again, with a small cost for stretching either path.
+    private fun elastic(a: FloatArray, b: FloatArray, row: FloatArray): Float {
+        row.fill(Float.POSITIVE_INFINITY)
+        row[0] = 0f
+        for (i in 1..SAMPLES) {
+            val start = maxOf(1, i - BAND)
+            var diagonal = row[start - 1]
+            row[start - 1] = Float.POSITIVE_INFINITY
+            for (j in start..minOf(SAMPLES, i + BAND)) {
+                val above = row[j]
+                val prev = minOf(diagonal, .05f + minOf(above, row[j - 1]))
+                row[j] = prev + squaredError(a, 2 * i - 2, b, 2 * j - 2)
+                diagonal = above
             }
-            while (out.size < n) out.add(xs[size - 1], ys[size - 1])
-            return out
         }
+        return row[SAMPLES] / SAMPLES
+    }
 
-        fun normalizeByBoxSide(): Gesture {
-            var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-            for (i in 0 until size) { minX = min(minX, xs[i]); maxX = max(maxX, xs[i]); minY = min(minY, ys[i]); maxY = max(maxY, ys[i]) }
-            val side = max(max(maxX - minX, maxY - minY), 0.00001f)
-            val cx = (minX + maxX) / 2; val cy = (minY + maxY) / 2
-            val out = Gesture()
-            for (i in 0 until size) out.add((xs[i] - cx) / side, (ys[i] - cy) / side)
-            return out
+    private fun distance(dx: Float, dy: Float) = dx * dx + dy * dy
+    private fun squaredError(a: FloatArray, i: Int, b: FloatArray, j: Int) =
+        distance(a[i] - b[j], a[i + 1] - b[j + 1])
+
+    private fun length(path: FloatArray): Float {
+        var total = 0f
+        for (i in 2 until path.size step 2) total += sqrt(squaredError(path, i, path, i - 2))
+        return total
+    }
+
+    /** Equal arc-length samples ignore dwell time and duplicate points on doubled letters. */
+    private fun sample(path: FloatArray, length: Float): FloatArray {
+        val out = FloatArray(2 * SAMPLES)
+        var k = 0
+        var travelled = 0f
+        for (i in 2 until path.size step 2) {
+            val segment = sqrt(squaredError(path, i, path, i - 2))
+            if (segment == 0f) continue
+            while (k < SAMPLES - 1) {
+                val offset = length * k / (SAMPLES - 1) - travelled
+                if (offset > segment) break
+                val t = offset / segment
+                out[2 * k] = path[i - 2] + t * (path[i] - path[i - 2])
+                out[2 * k + 1] = path[i - 1] + t * (path[i + 1] - path[i - 1])
+                k++
+            }
+            travelled += segment
         }
+        out[out.size - 2] = path[path.size - 2]
+        out[out.size - 1] = path.last()
+        return out
     }
 }

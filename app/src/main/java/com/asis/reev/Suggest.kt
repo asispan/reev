@@ -12,18 +12,10 @@ class Suggest(ctx: Context, loader: Executor) {
     @Volatile private var lex: Lexicon? = null
     private val sp = ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE)
     private val prefs = Prefs(ctx)
-    // Settings → "Forget learned words" clears the store; drop the in-memory counts with it.
-    private val clearListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
-        if (key == null || p.all.isEmpty()) lex?.learned?.clear()
-    }
     private val spellings = ctx.getSharedPreferences(SPELLINGS, Context.MODE_PRIVATE)
-    private val spellingsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, _ ->
-        if (p.all.isEmpty()) lex?.chosenSpellings?.clear()
-    }
 
     init {
-        sp.registerOnSharedPreferenceChangeListener(clearListener)
-        spellings.registerOnSharedPreferenceChangeListener(spellingsListener)
+        live = this
         // Share the serial glide queue: the first swipe waits behind loading, never on the UI thread.
         loader.execute {
             val a = ctx.assets
@@ -36,10 +28,7 @@ class Suggest(ctx: Context, loader: Executor) {
         }
     }
 
-    fun close() {
-        sp.unregisterOnSharedPreferenceChangeListener(clearListener)
-        spellings.unregisterOnSharedPreferenceChangeListener(spellingsListener)
-    }
+    fun close() { if (live === this) live = null }
 
     @Volatile var ready = false
         private set
@@ -90,6 +79,8 @@ class Suggest(ctx: Context, loader: Executor) {
     companion object {
         const val MAX_WORD = 24
         private const val SPELLINGS = "reev_spellings"
+        /** The running keyboard's instance; Settings runs in the same process. */
+        @Volatile private var live: Suggest? = null
         const val MAX_STORED = 2000
         /** Words Reev has learned that aren't in its dictionary, most used first. */
         fun learnedWords(ctx: Context): List<String> = ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE).all.entries
@@ -100,10 +91,9 @@ class Suggest(ctx: Context, loader: Executor) {
 
         /** Deletes every word and spelling Reev has learned on this phone. */
         fun forgetAll(ctx: Context) {
-            // Remove key by key: before Android 11, clear() doesn't notify the running keyboard, which would keep using them.
-            for (name in listOf("reev_words", SPELLINGS)) ctx.getSharedPreferences(name, Context.MODE_PRIVATE).let { p ->
-                p.edit().apply { p.all.keys.forEach { remove(it) } }.apply()
-            }
+            for (name in listOf("reev_words", SPELLINGS)) ctx.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().apply()
+            // The running keyboard also holds counts for dictionary words, which are never stored.
+            live?.lex?.let { it.learned.clear(); it.chosenSpellings.clear() }
         }
     }
 }

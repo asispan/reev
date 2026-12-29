@@ -26,13 +26,18 @@ data class KeyCenter(val ch: Char, val x: Float, val y: Float, val w: Float, val
 
 class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>, private val net: SwipeNet? = null,
                    private val hidden: (String) -> Boolean = { false },
-                   private val beyondEnglish: (String) -> Boolean = { false }) {
+                   private val beyondEnglish: (String) -> Boolean = { false },
+                   private val spelling: (String) -> String = { it },
+                   private val follows: (String?, String) -> Double = { _, _ -> 0.0 }) {
     private companion object {
         const val SAMPLES = 32
         const val BAND = 4
         const val FINALISTS = 64
-        /** How far a Hinglish or learned word's shape must beat the best English one to overrule the network. */
-        const val SHAPE_LEAD = .05f
+        /** The networks learned from English prompts and undervalue every other word by about this much. */
+        const val HINGLISH = 3.0
+        const val HINGLISH_AFTER_ENGLISH = 1.0
+        /** Weight of the keyboard's own word pairs, which unlike the networks' include Hinglish. */
+        const val FOLLOWS = .6
     }
 
     // Measure errors in key pitches: vertical misses are larger on tall portrait keys.
@@ -47,6 +52,8 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>, priva
     private fun seen(word: String): Long =
         if (net == null) 0L else maxOf(net.counts[word] ?: 0L, (baseFreq[word] ?: 0L) / 490)
     internal var featureSink: ((List<Pair<String, FloatArray>>) -> Unit)? = null
+    /** Every finalist with its score and shape cost, for tuning. */
+    internal var rankSink: ((List<Triple<String, Double, Float>>) -> Unit)? = null
     private fun bonus(word: String, seen: Long, frequency: Long): Double =
         1.3 * ln(seen + .15) + .35 * ln(frequency.coerceAtLeast(400) / 400.0) +
             1.5 * word.length + if (seen == 0L) 1.0 else 0.0
@@ -113,7 +120,7 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>, priva
         val row = FloatArray(SAMPLES + 1)
         val geometric = shortlist.map { it.template.word to (it.bias + elastic(trace, it.template.path, row)) }
             .sortedBy { it.second }
-        if (net == null || origin == null || n < 5) return geometric.take(max).map { it.first }
+        if (net == null || origin == null || n < 5) return spell(geometric.map { it.first }, max)
         for (i in points.indices step 2) {
             points[i] += .5f - origin.first
             points[i+1] += .5f - origin.second
@@ -140,14 +147,16 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>, priva
             costs[word] = .29f * down + .17f * up - t.prior + elastic(trace, t.path, row)
         }
         val names = costs.keys.toList()
-        val scores = net.score(p, names)
-        val secondary = other?.let { net.score(it, names) }
-        val timeScores = timed?.let { net.score(it, names) }
+        val traced = names.map(::traced)
+        val scores = net.score(p, traced)
+        val secondary = other?.let { net.score(it, traced) }
+        val timeScores = timed?.let { net.score(it, traced) }
         val combined = DoubleArray(names.size) {
             val word = names[it]
             val neural = if (secondary == null) scores[it] else .6*scores[it] + .4*secondary[it]
             val blend = if (timeScores == null) neural else .65 * neural + .35 * timeScores[it]
-            blend - 3 * minOf(costs.getValue(word), 1.2f) + (templates[word]?.bonus ?: bonus(word, 0, 0))
+            blend - 3 * minOf(costs.getValue(word), 1.2f) + (templates[word]?.bonus ?: bonus(word, 0, 0)) -
+                1.5 * (word.length - traced[it].length)
         }
         val ranked = names.indices.sortedByDescending { combined[it] }.take(14)
         // names starts with the geometric shortlist, best first.
@@ -160,7 +169,7 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>, priva
             val freq = ln(1f + (baseFreq[word] ?: 0))
             val count = ln(1f + seen(word))
             val cost = costs.getValue(word)
-            val path = word.map { centers.getValue(it) }
+            val path = traced[i].map { centers.getValue(it) }
             val down = distance(trace[0]-path.first().first,trace[1]-path.first().second)
             val up = distance(trace[trace.size-2]-path.last().first,trace.last()-path.last().second)
             var ideal = 0f; var doubles = 0f; var far = 0f; var sum = 0f
@@ -174,7 +183,7 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>, priva
                 for (k in trace.indices step 2) best = minOf(best,distance(trace[k]-key.first,trace[k+1]-key.second))
                 sum += best; far = maxOf(far,best)
             }
-            val l = word.length.toFloat()
+            val l = path.size.toFloat()
             word to floatArrayOf(a,b,(a+b)/2,combined[i].toFloat(),freq,count,cost,l,down,up,ideal,length,length-ideal,
                 length/ideal.coerceAtLeast(.1f),doubles,far,sum/l,n.toFloat(),a/l,b/l,n/l,cost+.045f*ln(1f+(baseFreq[word]?:0)+400f*seen(word)),
                 temporalScore,temporalScore/l)
@@ -182,18 +191,30 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>, priva
         featureSink?.invoke(features.take(14))
         val final = features.mapIndexed { j, (word, values) ->
             val learned = net.calibration?.score(values, features.first().second) ?: 0f
-            word to (learned + .15 * combined[top[j]] + .65 * net.context(previous, word))
+            word to (learned + .15 * combined[top[j]] + .65 * net.context(previous, word) + hinglish(previous, word))
         }
-        val result = final.sortedByDescending { it.second }.map { it.first }
-        // The network leans towards English, so a clear shape match for a word it never saw wins outright.
-        val shape = geometric.firstOrNull() ?: return result.take(max)
-        val rival = geometric.firstOrNull { !beyondEnglish(it.first) }
-        val lead = if (rival == null) Float.MAX_VALUE else rival.second - shape.second
-        val needed = if (previous != null && beyondEnglish(previous)) 0f else SHAPE_LEAD
-        if (!beyondEnglish(shape.first)) return result.take(max)
-        // Either way both readings stay within the three suggestions shown.
-        val lead2 = if (lead >= needed) listOf(shape.first, result[0]) else listOf(result[0], shape.first)
-        return (lead2 + geometric.drop(1).take(1).map { it.first } + result).distinct().take(max)
+        rankSink?.invoke(final.map { (w, s) -> Triple(w, s, costs.getValue(w)) })
+        return spell(final.sortedByDescending { it.second }.map { it.first }, max)
+    }
+
+    private fun hinglish(previous: String?, word: String): Double {
+        val pair = if (previous != null && (beyondEnglish(word) || beyondEnglish(previous))) FOLLOWS * follows(previous, word) else 0.0
+        if (!beyondEnglish(word)) return pair
+        val frequency = .3 * ln(((baseFreq[word] ?: 0L) + 1) / 1e5)
+        if (previous != null && !beyondEnglish(previous)) return HINGLISH_AFTER_ENGLISH + frequency + pair
+        return HINGLISH + (word.length - traced(word).length) + frequency + pair
+    }
+
+    /** English prompts taught the networks to expect a pause on doubled letters. Nobody pauses for the aa in aaj. */
+    private fun traced(word: String): String =
+        if (beyondEnglish(word)) word.filterIndexed { i, c -> i == 0 || word[i - 1] != c } else word
+
+    /** One spelling per word. The spelling actually matched stays third, so it can still be picked. */
+    private fun spell(ranked: List<String>, max: Int): List<String> {
+        val out = ranked.mapTo(LinkedHashSet()) { spelling(it) }.toMutableList()
+        val matched = ranked.firstOrNull() ?: return out
+        if (matched != out[0]) { out.remove(matched); out.add(minOf(2, out.size), matched) }
+        return out.take(max)
     }
 
     // Clipping one corner displaces every later turn in a rigid comparison. Banded dynamic

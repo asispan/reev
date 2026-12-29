@@ -583,7 +583,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
                     android.util.Log.w("ReevGlide", "Using geometric swipe decoder", e)
                     null
                 }
-                glideDecoder = com.asis.reev.glide.GlideDecoder(centers, suggest.glideVocab(), net, suggest::hidden, suggest::beyondEnglish)
+                glideDecoder = com.asis.reev.glide.GlideDecoder(centers, suggest.glideVocab(), net, suggest::hidden, suggest::beyondEnglish,
+                    suggest::spelling, suggest::follows)
                 glideLayoutKey = layoutKey
             }
             glideDecoder?.let(action)
@@ -608,7 +609,8 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
         val ic = currentInputConnection ?: return
         if (cands.isEmpty()) return
         dropChip()
-        val withForms = (cands.take(1) + suggest.contractionsOf(cands[0]) + cands.drop(1)).distinct()
+        val withForms = (cands.take(1) + suggest.contractionsOf(cands[0]) + cands.drop(1)).distinct().toMutableList()
+        suggest.otherSpelling(cands[0])?.let { withForms.remove(it); withForms.add(minOf(2, withForms.size), it) }
         val shown = withForms.map { suggest.display(it, capFirst = shift == ShiftState.ON, allCaps = shift == ShiftState.LOCKED) }
         val word = shown[0]
         val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
@@ -774,7 +776,7 @@ class ReevService : InputMethodService(), KeyboardView.Listener, TopBar.Listener
             clearGlide()
             ic.beginBatchEdit(); ic.deleteSurroundingText(gw.length, 0); ic.commitText("$word ", 1); ic.endBatchEdit()
             pinned = word
-            if (!noLearn) suggest.learn(word)
+            if (!noLearn) { suggest.learn(word); suggest.respell(gw, word) }
             autoSpaced = true; lastCorrection = null
             updateShift(); updateSuggestions()
             return

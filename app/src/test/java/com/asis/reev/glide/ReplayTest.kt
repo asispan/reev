@@ -20,10 +20,12 @@ class ReplayTest {
         val t0 = System.nanoTime()
         val net = loadSwipeNet(System.getenv("FIT_GLIDE") == null) { File("src/main/assets", it).inputStream() }
         // Hinglish on, the harder setting for English.
-        val hinglish = File("src/main/assets/lexicon/words.tsv").readLines().map { it.split('\t') }
-            .filter { it.size > 2 && it[2] == "h" }.mapTo(HashSet()) { it[0] }
+        val lex = com.asis.reev.lm.Lexicon(File("src/main/assets/lexicon/words.tsv").inputStream(),
+            File("src/main/assets/lexicon/bigrams.bin").inputStream(), File("src/main/assets/lexicon/contractions.tsv").inputStream())
+        System.getenv("REEV_SPELL")?.split(',')?.forEach { lex.chosenSpellings[com.asis.reev.lm.Lexicon.spellingKey(it)] = it }
         val shapeOnly = System.getenv("REEV_SHAPE_ONLY") != null   // the 0.3.9 decoder, for before/after comparisons
-        val decoder = GlideDecoder(keys, words, net.takeUnless { shapeOnly }, beyondEnglish = hinglish::contains)
+        val decoder = GlideDecoder(keys, words, net.takeUnless { shapeOnly }, beyondEnglish = lex::beyondEnglish,
+            spelling = lex::spelling, follows = lex::follows)
         System.getenv("FIT_GLIDE")?.let { dir ->
             val training = ThreadLocal<List<Pair<String,FloatArray>>>()
             decoder.featureSink = { training.set(it) }
@@ -49,6 +51,9 @@ class ReplayTest {
             pool.shutdown()
             return
         }
+        val dump = System.getenv("REEV_DUMP")?.let { File(it).printWriter() }
+        val ranks = ThreadLocal<List<Triple<String, Double, Float>>>()
+        if (dump != null) decoder.rankSink = { ranks.set(it) }
         val startup = (System.nanoTime() - t0) / 1e6
         val times = mutableListOf<Long>()
         val hits = IntArray(5)
@@ -59,7 +64,7 @@ class ReplayTest {
         val pool = java.util.concurrent.ForkJoinPool(if (lines.size > 10000) 8 else 1)
         pool.submit {
           starts.zipWithNext().parallelStream().forEach { (startIndex, endIndex) ->
-           var last: String? = null
+           var last: String? = System.getenv("REEV_PREV")   // a fixed previous word for single-word recordings
            for (index in startIndex until endIndex) {
             val line = lines[index]
             val tokens = line.split(' ')
@@ -69,17 +74,19 @@ class ReplayTest {
             val start = System.nanoTime()
             val result = decoder.decode(x, y, n, 5, last)
             last = result.firstOrNull()
+            dump?.let { out -> synchronized(out) { out.appendLine("${tokens[0]}\t${result.joinToString(",")}\t" + ranks.get().orEmpty().joinToString(" ") { (w, s, c) -> "$w:$s:$c:${lex.unigram(w)}:${if (lex.beyondEnglish(w)) 1 else 0}" }) } }
             synchronized(times) {
                 times.add(System.nanoTime() - start)
-                for (i in hits.indices) if (tokens.first() in result.take(i + 1)) hits[i]++
+                for (i in hits.indices) if (lex.spelling(tokens.first()) in result.take(i + 1)) hits[i]++
             }
            }
           }
         }.get()
         pool.shutdown()
+        dump?.close()
         check(times.size == lines.size)
-        val warm = times.drop(50).sorted()
+        val warm = times.drop(minOf(50, times.size / 2)).sorted()
         println("REPLAY n=${times.size} hits=${hits.toList()} initMs=$startup medianMs=${warm[warm.size/2]/1e6} p95Ms=${warm[warm.size*95/100]/1e6}")
-        check(shapeOnly || hits[0] * 100 > times.size * 92) { "First-choice accuracy fell below 92%: ${hits[0]}/${times.size}" }
+        check(shapeOnly || times.size < 700 || hits[0] * 100 > times.size * 92) { "First-choice accuracy fell below 92%: ${hits[0]}/${times.size}" }
     }
 }

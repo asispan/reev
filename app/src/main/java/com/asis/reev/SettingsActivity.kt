@@ -431,8 +431,9 @@ class SettingsActivity : Activity() {
         if (words.size > short) { list.minHeight = dpi(48); list.setOnClickListener { show(true); list.setOnClickListener(null); list.isClickable = false } }
         box.addView(list)
         box.addView(text("On this phone only. Does not train speech recognition.", 12.5f, sub).also { it.setPadding(0, dpi(8), 0, 0) })
-        if (words.isNotEmpty()) box.addView(button("Forget all") {
-            android.app.AlertDialog.Builder(this).setMessage("Forget all ${words.size} learned words?")
+        // Chosen spellings can exist without any learned words, and must be just as deletable.
+        if (words.isNotEmpty() || Suggest.hasSpellings(this)) box.addView(button("Forget all") {
+            android.app.AlertDialog.Builder(this).setMessage("Forget all learned words and preferred spellings?")
                 .setPositiveButton("Forget") { _, _ -> Suggest.forgetAll(this); render() }.setNegativeButton("Cancel", null).show()
         }, spaced())
     }

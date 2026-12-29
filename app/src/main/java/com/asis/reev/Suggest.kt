@@ -16,21 +16,30 @@ class Suggest(ctx: Context, loader: Executor) {
     private val clearListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
         if (key == null || p.all.isEmpty()) lex?.learned?.clear()
     }
+    private val spellings = ctx.getSharedPreferences(SPELLINGS, Context.MODE_PRIVATE)
+    private val spellingsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, _ ->
+        if (p.all.isEmpty()) lex?.chosenSpellings?.clear()
+    }
 
     init {
         sp.registerOnSharedPreferenceChangeListener(clearListener)
+        spellings.registerOnSharedPreferenceChangeListener(spellingsListener)
         // Share the serial glide queue: the first swipe waits behind loading, never on the UI thread.
         loader.execute {
             val a = ctx.assets
             val l = Lexicon(a.open("lexicon/words.tsv"), a.open("lexicon/bigrams.bin"), a.open("lexicon/contractions.tsv"))
             sp.all.forEach { (k, v) -> (v as? Int)?.let { l.learned[k] = it.toLong() } }
+            spellings.all.forEach { (k, v) -> (v as? String)?.let { l.chosenSpellings[k] = it } }
             l.hinglish = prefs.hinglish
             lex = l
             ready = true
         }
     }
 
-    fun close() = sp.unregisterOnSharedPreferenceChangeListener(clearListener)
+    fun close() {
+        sp.unregisterOnSharedPreferenceChangeListener(clearListener)
+        spellings.unregisterOnSharedPreferenceChangeListener(spellingsListener)
+    }
 
     @Volatile var ready = false
         private set
@@ -47,6 +56,19 @@ class Suggest(ctx: Context, loader: Executor) {
     fun glideVocab(limit: Int = 30000): List<Pair<String, Long>> = lex?.glideVocab(limit) ?: emptyList()
     fun hidden(w: String): Boolean = lex?.hidden(w) ?: false
     fun beyondEnglish(w: String): Boolean = lex?.beyondEnglish(w) ?: false
+    fun spelling(w: String): String = lex?.spelling(w) ?: w
+    fun otherSpelling(w: String): String? = lex?.otherSpelling(w)
+    fun follows(prev: String?, w: String): Double = lex?.follows(prev, w) ?: 0.0
+
+    /** The user swapped a swiped word for another spelling of it: write it that way from now on. */
+    fun respell(shown: String, picked: String) {
+        val l = lex ?: return
+        val word = l.norm(picked)
+        val key = l.respelled(l.norm(shown), word) ?: return
+        l.chosenSpellings[key] = word
+        spellings.edit().putString(key, word).apply()
+    }
+
     fun display(word: String, capFirst: Boolean, allCaps: Boolean): String =
         lex?.display(word, capFirst, allCaps) ?: word
 
@@ -67,12 +89,19 @@ class Suggest(ctx: Context, loader: Executor) {
 
     companion object {
         const val MAX_WORD = 24
+        private const val SPELLINGS = "reev_spellings"
         const val MAX_STORED = 2000
         /** Words Reev has learned that aren't in its dictionary, most used first. */
         fun learnedWords(ctx: Context): List<String> = ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE).all.entries
             .map { it.key to ((it.value as? Int) ?: 0) }.sortedWith(compareBy({ -it.second }, { it.first })).map { it.first }
 
-        /** Deletes every word Reev has learned on this phone. */
-        fun forgetAll(ctx: Context) = ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE).edit().clear().apply()
+        /** Whether the user has picked a spelling over Reev's. */
+        fun hasSpellings(ctx: Context): Boolean = ctx.getSharedPreferences(SPELLINGS, Context.MODE_PRIVATE).all.isNotEmpty()
+
+        /** Deletes every word and spelling Reev has learned on this phone. */
+        fun forgetAll(ctx: Context) {
+            ctx.getSharedPreferences("reev_words", Context.MODE_PRIVATE).edit().clear().apply()
+            ctx.getSharedPreferences(SPELLINGS, Context.MODE_PRIVATE).edit().clear().apply()
+        }
     }
 }

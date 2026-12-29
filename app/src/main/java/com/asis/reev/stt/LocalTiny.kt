@@ -31,10 +31,12 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
 
         // Worker thread only, like every native call.
         private var loaded: Pair<LocalModel, Long>? = null
+        /** Retired handles with the number of open sessions still using each. */
+        private val retiring = HashMap<Long, Int>()
         private val live = HashSet<Session>()
 
-        /** Frees only the cached model once active sessions have closed themselves. */
-        fun release() { worker.execute { loaded?.let { if (live.isEmpty()) TinyAsr.free(it.second) }; loaded = null } }
+        /** Detaches the cached model; its handle is freed when its last session closes. */
+        fun release() { worker.execute { loaded?.let { if (live.isEmpty()) TinyAsr.free(it.second) else retiring[it.second] = live.size }; loaded = null } }
 
         /** Sessions use the model's memory: close them before it goes. */
         private fun unload() {
@@ -74,6 +76,7 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
 
         // Worker thread only.
         private var native = 0L
+        private var modelHandle = 0L
         private var fed = 0
         private var error: Throwable? = null
         private val transcript = TinyTranscript()
@@ -81,7 +84,8 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
         fun begin() = worker.execute {
             if (cancelled) return@execute
             guard {
-                native = TinyAsr.open(handle(), lang)
+                modelHandle = handle()
+                native = TinyAsr.open(modelHandle, lang)
                 live += this
                 push(FloatArray(LEAD))
             }
@@ -123,6 +127,10 @@ class LocalTiny(private val ctx: Context, private val model: LocalModel, private
             live -= this
             if (native != 0L) TinyAsr.close(native)
             native = 0L
+            if (modelHandle in retiring) {
+                val left = (retiring[modelHandle] ?: 1) - 1
+                if (left <= 0) { retiring.remove(modelHandle); TinyAsr.free(modelHandle) } else retiring[modelHandle] = left
+            }
         }
 
         /** Decodes what has arrived, at most a second per native call so a backlog can still be cancelled. */

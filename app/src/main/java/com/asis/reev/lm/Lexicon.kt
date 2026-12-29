@@ -23,6 +23,16 @@ class Lexicon(
             "hai", "toh", "kya", "ki", "ka", "ke", "se", "mein", "ek", "ko", "yeh", "kar", "karna", "yaar", "hoon",
             "tha", "thi", "tum", "gaya", "abhi", "bhai", "dost", "bada",
         )
+        /** Short Hinglish spellings the English corpus also contains, so their tag alone doesn't mark them. */
+        private val SHORT_SPELLINGS = setOf("jaye", "shanti", "pani", "aram", "wah", "yar")
+        /** Different words from their shorter look-alikes (jise, daba, saman, pehchana...), so never shortened. */
+        private val OWN_WORDS = setOf("jisse", "dabba", "sammaan", "pehchanna", "bhalla", "challan")
+        private val CH = Regex("c*ch+")
+        private val DOUBLED = Regex("([^eo])\\1+")   // "ee" and "oo" are vowels of their own: methi is not meethi
+
+        /** Spellings that differ only in doubled letters share a key, as do nahi and nahin. */
+        internal fun spellingKey(w: String): String =
+            if (w == "nahin") "nahi" else w.replace(CH, "ch").replace(DOUBLED, "$1")
     }
 
     private val wordById: Array<String>
@@ -90,6 +100,39 @@ class Lexicon(
         }
     }
 
+    /** Hinglish has no fixed spelling: every dictionary spelling of a word, by [spellingKey]. */
+    private val spellings: Map<String, List<String>> = wordById.indices
+        .filter { i -> wordById[i].let { w -> w.length > 1 && w !in OWN_WORDS && w.all { it in 'a'..'z' } &&
+            ((tags[i].toInt() and 1) == 0 || w in SHORT_SPELLINGS) } }
+        .groupBy({ spellingKey(wordById[it]) }, { wordById[it] }).filterValues { it.size > 1 }
+
+    /** Spellings the user picked over Reev's, by [spellingKey]. Owned by the Android wrapper. */
+    val chosenSpellings = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** The spelling to write for a swiped Hinglish word, whose path can't show doubled letters: the user's, else the shortest. */
+    fun spelling(w: String): String {
+        val key = spellingKey(w)
+        val all = spellings[key] ?: return w
+        if (w !in all) return w
+        val usable = all.filter { !hidden(it) }   // turning Hinglish off must also hide a spelling chosen while it was on
+        chosenSpellings[key]?.takeIf { it in usable }?.let { return it }
+        // The final n shows in the swipe, so without a choice nahi and nahin are written as swiped.
+        return if (key == "nahi" || usable.isEmpty()) w else usable.minWith(compareBy({ it.length }, { -uni[ids.getValue(it)] }))
+    }
+
+    /** The commonest other spelling of [w], so the user can always switch; null if [shown] already offers one. */
+    fun otherSpelling(w: String, shown: List<String>): String? {
+        val others = spellings[spellingKey(w)]?.takeIf { w in it }?.filter { it != w && !hidden(it) } ?: return null
+        return if (others.any { it in shown }) null else others.maxByOrNull { uni[ids.getValue(it)] }
+    }
+
+    /** The key to remember [picked] under if it is another spelling of [shown], else null. */
+    fun respelled(shown: String, picked: String): String? {
+        val key = spellingKey(picked)
+        val all = spellings[key] ?: return null
+        return key.takeIf { shown != picked && shown in all && picked in all }
+    }
+
     private fun cnt(j: Int) = biCnt[j].toInt() and 0xffff
 
     // ---------------------------------------------------------------- basics
@@ -154,6 +197,15 @@ class Lexicon(
         if (x == null || biTotal[x] == 0L) return ln(pu)
         val pb = (ids[w]?.let { row(x)[it] } ?: 0) / biTotal[x].toDouble()
         return ln(0.65 * pb + 0.35 * pu)
+    }
+
+    /** How much likelier [w] is after [prev] than anywhere, as a log ratio; 0 without evidence either way. */
+    fun follows(prev: String?, w: String): Double {
+        val x = prev?.let { ids[it] } ?: return 0.0
+        val y = ids[w] ?: return 0.0
+        if (biTotal[x] == 0L) return 0.0
+        val expected = biTotal[x] * (uni[y] + 1.0) / totalUni
+        return ln(((row(x)[y] ?: 0) + 5.0) / (expected + 5.0)).coerceIn(-3.0, 5.0)
     }
 
     // ---------------------------------------------------------------- display

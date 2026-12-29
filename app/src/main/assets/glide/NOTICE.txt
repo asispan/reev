@@ -1,0 +1,7 @@
+Reev swipe typing data
+
+The temporal models and prior.tsv were generated locally from the train split of FUTO swipe-1, https://huggingface.co/datasets/futo-org/swipe.futo.org/tree/d71bf5fd7f45b3e7c2ed2d76a21b0dbd3b4ba566 (MIT, full text in Settings > Open-source licences). No FUTO model weights or inference library are included.
+
+The word pairs come from the same training split. The candidate ranker was fitted on separate validation sessions, excluding development replay sessions. Test traces were not used for fitting.
+
+extra.txt is adapted from English wordfreq 3.1.1 by Robyn Speer, https://github.com/rspeer/wordfreq. Filtered to 5–20 ASCII letters, omitting words already in the swipe training vocabulary. This word list is distributed under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ . See wordfreq-notices.txt for the upstream source credits and citations, including OpenSubtitles, Google Books Ngram Viewer (https://books.google.com/ngrams), Wikipedia, Leeds, ParaCrawl and the freely available SUBTLEX data by Marc Brysbaert et al.

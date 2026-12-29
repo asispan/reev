@@ -89,6 +89,19 @@ class GlideDecoderTest {
         assertTrue("rounded swipe top-3: $hits/${words.size}", hits >= 11)
     }
 
+    @Test fun neuralAssetOnPhoneGeometry() {
+        val kc = keys(); val byC = kc.associateBy { it.ch }
+        val net = loadSwipeNet { File("src/main/assets", it).inputStream() }
+        val dec = GlideDecoder(kc, vocab(), net)
+        val rnd = Random(1)
+        val words = listOf("hello", "please", "world", "meeting", "tomorrow", "thanks", "keyboard", "morning", "coffee", "people")
+        val hits = words.count { word ->
+            val (xs, ys) = swipe(word, byC, rnd, .02f)
+            word in dec.decode(xs, ys, xs.size, 3)
+        }
+        assertTrue("neural top3: $hits", hits >= 9)
+    }
+
     @Test fun cleanSwipesTop1() {
         val kc = keys(); val byC = kc.associateBy { it.ch }
         val dec = GlideDecoder(kc, vocab())

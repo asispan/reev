@@ -45,6 +45,8 @@ class Suggest(ctx: Context, loader: Executor) {
     fun isKnown(w: String) = lex?.isKnown(w) ?: false
     fun letterPrior(prefix: String): FloatArray? = lex?.letterPrior(prefix)
     fun glideVocab(limit: Int = 30000): List<Pair<String, Long>> = lex?.glideVocab(limit) ?: emptyList()
+    fun hidden(w: String): Boolean = lex?.hidden(w) ?: false
+    fun beyondEnglish(w: String): Boolean = lex?.beyondEnglish(w) ?: false
     fun display(word: String, capFirst: Boolean, allCaps: Boolean): String =
         lex?.display(word, capFirst, allCaps) ?: word
 

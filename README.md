@@ -143,6 +143,7 @@ Real-mic check (audio played from a speaker into the phone's mic): Parakeet Ultr
 # JDK 21 · Android SDK 36 · AGP 9.5 · Gradle 9.9
 ./tools/fetch_deps.sh        # one-time: sherpa-onnx AAR → app/libs (pinned + SHA-256 checked)
 ./tools/build_tinyasr.sh     # one-time: TinyASR for both ABIs (needs rustup + the Android NDK)
+./tools/build_swipe.sh       # one-time: swipe model runtime for both ABIs (Android NDK)
 ./gradlew assembleDebug      # or: ./tools/deploy.sh to build + install over USB
 
 # release builds need your own upload key; they refuse to fall back to the debug key
@@ -217,6 +218,7 @@ Ideas for dictation polish (keeping the model warm, removing fillers, detecting 
 - [NVIDIA Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (CC-BY-4.0)
 - [TinyASR](https://github.com/dkaraush/tinyasr) library (GPL-3.0-or-later) and [language packs](https://huggingface.co/TelegramMessenger/TinyASR) (GPL-3.0)
 - Word frequencies: [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC-BY-SA-4.0)
+- Swipe model: trained by Reev on the [swipe.futo.org dataset](https://huggingface.co/datasets/futo-org/swipe.futo.org) (MIT); extra swipe vocabulary from [wordfreq](https://github.com/rspeer/wordfreq) (CC-BY-SA-4.0)
 - Everyday English sentences: [Tatoeba](https://tatoeba.org) (CC-BY 2.0 FR), for contractions and word-pair context
 - Hinglish vocabulary and word pairs: [Hinglish Everyday Conversations 1M](https://huggingface.co/datasets/Abhishekcr448/Hinglish-Everyday-Conversations-1M) by Abhishek Khatri (MIT; synthetic GPT-4o-mini conversations)
 - Emoji data: Unicode `emoji-test.txt` v18

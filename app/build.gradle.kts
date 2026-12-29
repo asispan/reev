@@ -13,6 +13,9 @@ val verifySpeechAssets by tasks.registering {
             check(layout.projectDirectory.file("src/main/jniLibs/$abi/libreev_tinyasr.so").asFile.length() > 0L) {
                 "Missing TinyASR for $abi. Run ./tools/build_tinyasr.sh before building Reev."
             }
+            check(layout.projectDirectory.file("src/main/jniLibs/$abi/libreev_swipe.so").asFile.length() > 0L) {
+                "Missing the swipe library for $abi. Run ./tools/build_swipe.sh before building Reev."
+            }
         }
     }
 }
@@ -26,8 +29,8 @@ android {
         applicationId = "com.asis.reev"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.3.9"
+        versionCode = 14
+        versionName = "0.4.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         // Dependency-free on-device accessibility check; see app/src/androidTest.
         testInstrumentationRunner = "com.asis.reev.A11yProbe"
@@ -70,6 +73,11 @@ android {
 }
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+tasks.withType<Test>().configureEach {
+    System.getenv("REEV_JNI")?.let { systemProperty("java.library.path", it) }
+    if (System.getenv("REEV_REPLAY") != null) outputs.upToDateWhen { false }
+}
 
 dependencies {
     // Pinned and checksum-verified by tools/fetch_deps.sh.

@@ -24,22 +24,38 @@ import kotlin.math.sqrt
 /** Centre of a letter key in keyboard-view pixels. */
 data class KeyCenter(val ch: Char, val x: Float, val y: Float, val w: Float, val h: Float)
 
-class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>) {
+class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>, private val net: SwipeNet? = null,
+                   private val hidden: (String) -> Boolean = { false },
+                   private val beyondEnglish: (String) -> Boolean = { false }) {
     private companion object {
         const val SAMPLES = 32
         const val BAND = 4
         const val FINALISTS = 64
+        /** How far a Hinglish or learned word's shape must beat the best English one to overrule the network. */
+        const val SHAPE_LEAD = .05f
     }
 
     // Measure errors in key pitches: vertical misses are larger on tall portrait keys.
     private val width = keys.first().w
     private val height = keys.first().h
     private val centers = keys.associate { it.ch to (it.x / width to it.y / height) }
-    private class Template(val word: String, val path: FloatArray, val length: Float, val prior: Float)
+    private val origin = centers['q']
+    private class Template(val word: String, val path: FloatArray, val length: Float, val prior: Float, val bonus: Double)
+    private val templates = HashMap<String, Template>()
+    private val baseFreq = words.toMap()
+    /** Prompt counts know no Hinglish, slang or learned words; the keyboard's own frequencies stand in for them. */
+    private fun seen(word: String): Long =
+        if (net == null) 0L else maxOf(net.counts[word] ?: 0L, (baseFreq[word] ?: 0L) / 490)
+    internal var featureSink: ((List<Pair<String, FloatArray>>) -> Unit)? = null
+    private fun bonus(word: String, seen: Long, frequency: Long): Double =
+        1.3 * ln(seen + .15) + .35 * ln(frequency.coerceAtLeast(400) / 400.0) +
+            1.5 * word.length + if (seen == 0L) 1.0 else 0.0
     private val buckets = Array(26 * 26) { ArrayList<Template>() }
 
     init {
-        for ((word, frequency) in words) {
+        val lexicon = words.toMap(LinkedHashMap())
+        net?.counts?.keys?.forEach { if (!hidden(it)) lexicon.putIfAbsent(it, 0L) }
+        for ((word, frequency) in lexicon) {
             if (word.length < 2 || word.any { it !in 'a'..'z' || it !in centers }) continue
             val path = FloatArray(word.length * 2)
             for ((i, c) in word.withIndex()) {
@@ -49,16 +65,19 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>) {
             }
             val length = length(path)
             if (length == 0f) continue
-            val prior = .045f * ln(frequency.coerceAtLeast(1).toFloat())
-            buckets[(word.first() - 'a') * 26 + (word.last() - 'a')].add(
-                Template(word, sample(path, length), length, prior))
+            val seen = seen(word)
+            val prior = .045f * ln((frequency + 400L * seen).coerceAtLeast(1).toFloat())
+            val bonus = bonus(word, seen, frequency)
+            val template = Template(word, sample(path, length), length, prior, bonus)
+            if (net != null) templates[word] = template
+            buckets[(word.first() - 'a') * 26 + (word.last() - 'a')].add(template)
         }
     }
 
     private class Scored(val template: Template, val cost: Float, val bias: Float)
 
     /** Soft endpoints, cheap whole-path pruning, then elastic matching of the best shapes. */
-    fun decode(xs: FloatArray, ys: FloatArray, n: Int, max: Int = 5): List<String> {
+    fun decode(xs: FloatArray, ys: FloatArray, n: Int, max: Int = 5, previous: String? = null): List<String> {
         if (n < 2 || max <= 0) return emptyList()
         val points = FloatArray(n * 2)
         for (i in 0 until n) {
@@ -72,13 +91,13 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>) {
         val limit = maxOf(max, FINALISTS)
         for ((first, start) in centers) {
             val down = distance(trace[0] - start.first, trace[1] - start.second)
-            if (down > 2.25f) continue
+            if (down > (if (net == null) 2.25f else 4f)) continue
             for ((last, end) in centers) {
                 val up = distance(trace[trace.size - 2] - end.first, trace.last() - end.second)
-                if (up > 2.89f) continue
+                if (up > (if (net == null) 2.89f else 5f)) continue
                 for (candidate in buckets[(first - 'a') * 26 + (last - 'a')]) {
                     val delta = abs(length - candidate.length)
-                    if (delta > 3f + .55f * candidate.length) continue
+                    if (delta > 3f + (if (net == null) .55f else .8f) * candidate.length) continue
                     val bias = .29f * down + .17f * up - candidate.prior
                     var error = 0f
                     for (i in trace.indices step 4) error += squaredError(trace, i, candidate.path, i)
@@ -92,8 +111,89 @@ class GlideDecoder(keys: List<KeyCenter>, words: List<Pair<String, Long>>) {
             }
         }
         val row = FloatArray(SAMPLES + 1)
-        return shortlist.map { it.template.word to (it.bias + elastic(trace, it.template.path, row)) }
-            .sortedBy { it.second }.take(max).map { it.first }
+        val geometric = shortlist.map { it.template.word to (it.bias + elastic(trace, it.template.path, row)) }
+            .sortedBy { it.second }
+        if (net == null || origin == null || n < 5) return geometric.take(max).map { it.first }
+        for (i in points.indices step 2) {
+            points[i] += .5f - origin.first
+            points[i+1] += .5f - origin.second
+        }
+        val p = net.probabilities(points)
+        val costs = geometric.toMap(LinkedHashMap())
+        val other = net.alternate?.probabilities(points)
+        val timed = if (n >= 12) net.timed?.probabilities(points) else null
+        val proposals = net.propose(p) + (other?.let { net.propose(it) } ?: emptyList()) +
+            (timed?.let { net.propose(it) } ?: emptyList())
+        for (word in proposals) {
+            if (word in costs || hidden(word)) continue
+            val t = templates[word] ?: run {
+                val raw = FloatArray(word.length*2)
+                for ((i,c) in word.withIndex()) {
+                    val key = centers[c] ?: return@run null
+                    raw[2*i] = key.first; raw[2*i+1] = key.second
+                }
+                val len = length(raw)
+                Template(word, sample(raw,len), len, .24f, bonus(word, 0, 0))
+            } ?: continue
+            val down = squaredError(trace, 0, t.path, 0)
+            val up = squaredError(trace, trace.size-2, t.path, trace.size-2)
+            costs[word] = .29f * down + .17f * up - t.prior + elastic(trace, t.path, row)
+        }
+        val names = costs.keys.toList()
+        val scores = net.score(p, names)
+        val secondary = other?.let { net.score(it, names) }
+        val timeScores = timed?.let { net.score(it, names) }
+        val combined = DoubleArray(names.size) {
+            val word = names[it]
+            val neural = if (secondary == null) scores[it] else .6*scores[it] + .4*secondary[it]
+            val blend = if (timeScores == null) neural else .65 * neural + .35 * timeScores[it]
+            blend - 3 * minOf(costs.getValue(word), 1.2f) + (templates[word]?.bonus ?: bonus(word, 0, 0))
+        }
+        val ranked = names.indices.sortedByDescending { combined[it] }.take(14)
+        // names starts with the geometric shortlist, best first.
+        val top = ranked + (0 until minOf(3, geometric.size)).filter { it !in ranked && beyondEnglish(names[it]) }
+        val features = top.map { i ->
+            val word = names[i]
+            val a = scores[i].toFloat()
+            val b = secondary?.get(i)?.toFloat() ?: a
+            val temporalScore = timeScores?.get(i)?.toFloat() ?: (a+b)/2
+            val freq = ln(1f + (baseFreq[word] ?: 0))
+            val count = ln(1f + seen(word))
+            val cost = costs.getValue(word)
+            val path = word.map { centers.getValue(it) }
+            val down = distance(trace[0]-path.first().first,trace[1]-path.first().second)
+            val up = distance(trace[trace.size-2]-path.last().first,trace.last()-path.last().second)
+            var ideal = 0f; var doubles = 0f; var far = 0f; var sum = 0f
+            for ((j,key) in path.withIndex()) {
+                if (j > 0) {
+                    val d = sqrt(distance(path[j-1].first-key.first,path[j-1].second-key.second))
+                    ideal += d
+                    if (d == 0f) doubles++
+                }
+                var best = Float.MAX_VALUE
+                for (k in trace.indices step 2) best = minOf(best,distance(trace[k]-key.first,trace[k+1]-key.second))
+                sum += best; far = maxOf(far,best)
+            }
+            val l = word.length.toFloat()
+            word to floatArrayOf(a,b,(a+b)/2,combined[i].toFloat(),freq,count,cost,l,down,up,ideal,length,length-ideal,
+                length/ideal.coerceAtLeast(.1f),doubles,far,sum/l,n.toFloat(),a/l,b/l,n/l,cost+.045f*ln(1f+(baseFreq[word]?:0)+400f*seen(word)),
+                temporalScore,temporalScore/l)
+        }
+        featureSink?.invoke(features.take(14))
+        val final = features.mapIndexed { j, (word, values) ->
+            val learned = net.calibration?.score(values, features.first().second) ?: 0f
+            word to (learned + .15 * combined[top[j]] + .65 * net.context(previous, word))
+        }
+        val result = final.sortedByDescending { it.second }.map { it.first }
+        // The network leans towards English, so a clear shape match for a word it never saw wins outright.
+        val shape = geometric.firstOrNull() ?: return result.take(max)
+        val rival = geometric.firstOrNull { !beyondEnglish(it.first) }
+        val lead = if (rival == null) Float.MAX_VALUE else rival.second - shape.second
+        val needed = if (previous != null && beyondEnglish(previous)) 0f else SHAPE_LEAD
+        if (!beyondEnglish(shape.first)) return result.take(max)
+        // Either way both readings stay within the three suggestions shown.
+        val lead2 = if (lead >= needed) listOf(shape.first, result[0]) else listOf(result[0], shape.first)
+        return (lead2 + geometric.drop(1).take(1).map { it.first } + result).distinct().take(max)
     }
 
     // Clipping one corner displaces every later turn in a rigid comparison. Banded dynamic

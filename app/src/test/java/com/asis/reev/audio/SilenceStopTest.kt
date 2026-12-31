@@ -14,16 +14,23 @@ class SilenceStopTest {
     private fun talk(ms: Int, db: Float = -25f) = Triple(ms, 0.95f, db)
     private fun quiet(ms: Int, db: Float = -60f) = Triple(ms, 0.02f, db)
 
-    @Test fun stopsThreeSecondsAfterTheSpeakerFinishes() {
-        assertEquals(5_000.0, firedAt(talk(2_000), quiet(6_000))!!.toDouble(), 40.0)
+    @Test fun pauseGrowsWithSpeechAndCapsAtFiveSeconds() {
+        for ((speech, pause) in listOf(256 to 1000, 1984 to 1000, 2016 to 2000,
+                4992 to 2000, 5024 to 3000, 9984 to 3000, 10016 to 4000,
+                19968 to 4000, 20000 to 5000, 120000 to 5000)) {
+            val window = SilenceStop.WINDOW_MS
+            val expected = speech + (pause + window - 1) / window * window
+            assertEquals("speech=$speech", expected, firedAt(talk(speech), quiet(6000)))
+        }
     }
 
-    @Test fun aShorterPauseKeepsRecording() {
-        assertNull(firedAt(talk(2_000), quiet(2_800), talk(1_000), quiet(2_800)))
+    @Test fun countsSpeechAcrossPausesButNotThePausesThemselves() {
+        assertEquals(1600 + 800 + 1600 + 2016, firedAt(talk(1600), quiet(800), talk(1600), quiet(6000)))
+        assertEquals(1600 + 800 + 320 + 1024, firedAt(talk(1600), quiet(800), talk(320), quiet(6000)))
     }
 
     @Test fun aQuieterVoiceInTheRoomDoesNotKeepItOpen() {
-        assertEquals(5_000.0, firedAt(talk(2_000), talk(6_000, db = -45f))!!.toDouble(), 40.0)
+        assertEquals(1984 + 1024, firedAt(talk(1984), talk(6000, db = -45f)))
     }
 
     @Test fun theSpeakerGettingSomewhatQuieterStillCounts() {
@@ -31,16 +38,16 @@ class SilenceStopTest {
     }
 
     @Test fun loudNoiseThatIsNotSpeechCountsAsSilence() {
-        assertEquals(5_000.0, firedAt(talk(2_000), quiet(6_000, db = -15f))!!.toDouble(), 40.0)
+        assertEquals(1984 + 1024, firedAt(talk(1984), quiet(6000, db = -15f)))
     }
 
     @Test fun aSingleClickDoesNotRestartTheWait() {
-        assertEquals(5_000.0, firedAt(talk(2_000), quiet(1_500), talk(32), quiet(6_000))!!.toDouble(), 80.0)
+        assertEquals(1984 + 1024, firedAt(talk(1984), quiet(512), talk(32), quiet(6000)))
     }
 
     @Test fun waitsLongerBeforeTheFirstWord() {
         assertEquals(10_000.0, firedAt(quiet(20_000))!!.toDouble(), 40.0)
-        assertNull(firedAt(quiet(8_000), talk(1_000), quiet(2_800)))
+        assertNull(firedAt(quiet(8_000), talk(1_000), quiet(960)))
     }
 
     @Test fun firesOnce() {

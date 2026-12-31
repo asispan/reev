@@ -31,7 +31,7 @@ The mic sits in the top bar of the keyboard. One tap and the keys give way to a 
 <td width="33%" valign="top">
 
 ### 2 · Hold &amp; speak
-Your words stream live into the top strip as you talk. Want to go hands-free? A short tap locks it on, and it stops by itself once you have been quiet for 3 seconds.
+Your words stream live into the top strip as you talk. Want to go hands-free? A short tap locks it on, and it stops by itself after 1 to 5 seconds of quiet. Reev sets the wait automatically from how much you have spoken in that dictation.
 
 </td>
 <td width="33%" valign="top">

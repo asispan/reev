@@ -92,7 +92,7 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("autostart_voice", true)
         set(v) = sp.edit().putBoolean("autostart_voice", v).apply()
 
-    /** End hands-free dictation by itself once the speaker has been silent for 3 seconds. */
+    /** End hands-free dictation by itself after 1–5 seconds of silence, set automatically from the total speech detected so far. */
     var autoStopSilence: Boolean
         get() = sp.getBoolean("autostop_silence", true)
         set(v) = sp.edit().putBoolean("autostop_silence", v).apply()

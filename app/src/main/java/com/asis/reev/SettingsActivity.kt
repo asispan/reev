@@ -366,7 +366,7 @@ class SettingsActivity : Activity() {
 
         val dic = section("Dictation")
         toggle(dic, "Mic button starts listening immediately", prefs.autoStartVoice) { prefs.autoStartVoice = it }
-        toggle(dic, "Hands-free dictation stops after 3 seconds of silence", prefs.autoStopSilence) { prefs.autoStopSilence = it }
+        toggle(dic, "Hands-free dictation stops after a pause (1–5 seconds, automatic)", prefs.autoStopSilence) { prefs.autoStopSilence = it }
         toggle(dic, "Remove filler words (um, uh) from dictation", prefs.removeFillers) { prefs.removeFillers = it }
         toggle(dic, "Add a space when dictating mid-sentence", prefs.smartSpacing) { prefs.smartSpacing = it }
         val history = button("Open history") { startActivity(Intent(this, HistoryActivity::class.java)) }

@@ -1,6 +1,6 @@
 # Reev privacy policy
 
-_Last updated: 29 December 2026_
+_Last updated: 31 December 2026_
 
 Reev is a keyboard for Android with voice dictation, published on Google Play by Sudo AI. This policy explains what Reev does with your data. In short: **Reev has no servers, no accounts, no analytics and no ads.**
 
@@ -8,7 +8,7 @@ Reev is a keyboard for Android with voice dictation, published on Google Play by
 
 **What you type.** Keystrokes are handled on your phone so they can be inserted into the text field you're using. Swipe paths and typing suggestions are processed on the phone. Reev does not send your keystrokes or surrounding text to a server. To improve suggestions, Reev counts how often you use words. Counts for words already in its built-in dictionary live only in memory. Words that are *not* in the dictionary (for example names or slang) are saved, with a usage count, in Reev's private storage on your phone, up to 2,000 words. If you replace a swiped Hinglish word with another spelling of it (say, "nahin" for "nahi"), Reev saves that choice in the same place so it can use your spelling next time. Reev never learns from password, PIN or incognito fields, or anything containing digits or symbols (so no emails, URLs, codes or numbers). You can delete the words and spellings at any time in Settings → **Forget learned words**.
 
-**Your voice (microphone).** Reev only records during a dictation you start: while you hold the talk button, or after you tap the mic, until you tap again, you stop speaking for a few seconds (both can be changed in Settings) or five minutes pass. The mic is unavailable in password, PIN and incognito fields. What happens to that audio depends on the engine you pick:
+**Your voice (microphone).** Reev only records during a dictation you start: while you hold the talk button, or after you tap the mic, until you tap again, you pause for 1 to 5 seconds or five minutes pass. Longer dictations allow longer pauses. You can turn automatic start and stop off in Settings. The mic is unavailable in password, PIN and incognito fields. What happens to that audio depends on the engine you pick:
 
 - **On-device engines (Parakeet Ultra, NVIDIA Parakeet TDT v2, TinyASR), the default.** Audio is transcribed on your phone and never leaves it. It isn't saved after the transcript is produced.
 - **Cloud engines (ElevenLabs, Cartesia, Smallest AI, Sarvam), used only if you choose one and enter your own API key.** While you're dictating, audio streams over an encrypted connection (TLS) directly from your phone to that provider, and the transcript comes back. Reev doesn't send it anywhere else. The provider's own privacy policy applies to that audio:
